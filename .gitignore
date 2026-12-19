@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Secrets & local config
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local data & model artifacts (large files live in S3)
+data/
+models/
+*.parquet
+*.tar.gz
+*.csv.gz
+
+# Node / Web
+web/node_modules/
+web/dist/
+web/.env.local
+
+# AWS / SAM
+.aws-sam/
+samconfig.toml
+
+# OS / IDE
+.DS_Store
+.vscode/
+.idea/

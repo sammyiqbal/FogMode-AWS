@@ -1,0 +1,51 @@
+{
+  "freshness": {
+    "tau_hours": 3.0,
+    "lambda_km": 10.0,
+    "stale_station_hours": 6.0,
+    "confidence_high_min": 0.7,
+    "confidence_medium_min": 0.4
+  },
+  "slot_scoring": {
+    "start_hour_ist": 5,
+    "end_hour_ist": 19,
+    "default_duration_hours": 2,
+    "allowed_durations_hours": [1, 2, 3],
+    "uncertainty_penalty": 0.5,
+    "ground_tie_ug_m3": 5.0
+  },
+  "verdicts": {
+    "go": {
+      "max_avg_q50": 60,
+      "max_peak_q90": 90,
+      "message": "Good to practise normally"
+    },
+    "light_session": {
+      "max_avg_q50": 120,
+      "message": "Keep it short and low-intensity; take breaks"
+    },
+    "avoid": {
+      "min_avg_q50_exclusive": 120,
+      "message": "Move indoors or shift to another day"
+    },
+    "disclaimer": "These thresholds are design choices for a practice planner, not medical advice, and sit on CPCB PM2.5 bands."
+  },
+  "alert_threshold_pm25": 120,
+  "cpcb_pm25_bands": [
+    {"name": "Good", "min": 0, "max": 30},
+    {"name": "Satisfactory", "min": 31, "max": 60},
+    {"name": "Moderate", "min": 61, "max": 90},
+    {"name": "Poor", "min": 91, "max": 120},
+    {"name": "Very Poor", "min": 121, "max": 250},
+    {"name": "Severe", "min": 251, "max": 9999}
+  ],
+  "data_quality": {
+    "max_valid_pm25": 999.0,
+    "min_valid_pm25": 0.0,
+    "max_consecutive_zeros": 3,
+    "max_consecutive_identical": 5
+  },
+  "alarms": {
+    "max_data_age_minutes": 180
+  }
+}
