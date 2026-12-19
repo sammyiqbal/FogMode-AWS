@@ -1,0 +1,82 @@
+{
+  "region": "Delhi-NCR",
+  "anchor_city": "Sonipat, Haryana",
+  "date_window": {
+    "start_utc": "2025-02-01T00:00:00Z",
+    "end_utc": "2026-12-19T12:00:00Z",
+    "train_end_utc": "2026-01-31T23:00:00Z",
+    "val_start_utc": "2026-02-01T00:00:00Z",
+    "val_end_utc": "2026-03-31T23:00:00Z",
+    "test_start_utc": "2026-10-01T00:00:00Z",
+    "test_end_utc": "2026-12-19T12:00:00Z",
+    "note": "OpenAQ CPCB stations in Delhi-NCR have a 2023-2024 archive/API gap; continuous multi-station data spans Feb 2025 to Dec 2026 (including two full winter smog seasons)."
+  },
+  "stations": [
+    {
+      "station_id": "S1",
+      "location_id": 6951,
+      "sensor_id": 14258143,
+      "name": "Murthal, Sonipat - HSPCB",
+      "city": "Sonipat",
+      "role": "close_sonipat",
+      "lat": 29.0272,
+      "lon": 77.0621,
+      "provider": "CPCB"
+    },
+    {
+      "station_id": "S2",
+      "location_id": 10485,
+      "sensor_id": 12235056,
+      "name": "Narela, Delhi - DPCC",
+      "city": "Delhi",
+      "role": "close_pair_a",
+      "lat": 28.822836,
+      "lon": 77.101981,
+      "provider": "CPCB"
+    },
+    {
+      "station_id": "S3",
+      "location_id": 6932,
+      "sensor_id": 12235698,
+      "name": "Alipur, Delhi - DPCC",
+      "city": "Delhi",
+      "role": "close_pair_b",
+      "lat": 28.815329,
+      "lon": 77.15301,
+      "provider": "CPCB"
+    },
+    {
+      "station_id": "S4",
+      "location_id": 5626,
+      "sensor_id": 12234760,
+      "name": "DTU, New Delhi - CPCB",
+      "city": "Delhi",
+      "role": "mid_pair_a",
+      "lat": 28.75005,
+      "lon": 77.111261,
+      "provider": "CPCB"
+    },
+    {
+      "station_id": "S5",
+      "location_id": 10831,
+      "sensor_id": 12235092,
+      "name": "Rohini, Delhi - DPCC",
+      "city": "Delhi",
+      "role": "mid_pair_b",
+      "lat": 28.732528,
+      "lon": 77.11992,
+      "provider": "CPCB"
+    },
+    {
+      "station_id": "S6",
+      "location_id": 8118,
+      "sensor_id": 23534,
+      "name": "New Delhi - US Embassy (AirNow)",
+      "city": "New Delhi",
+      "role": "far_reference",
+      "lat": 28.63576,
+      "lon": 77.22445,
+      "provider": "AirNow"
+    }
+  ]
+}

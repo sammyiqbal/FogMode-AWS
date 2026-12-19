@@ -1,0 +1,56 @@
+{
+  "A": {
+    "ground_id": "A",
+    "name": "Sonipat Campus Ground",
+    "city": "Sonipat",
+    "lat": 28.99,
+    "lon": 77.02,
+    "description": "Near Sonipat city center; closest active monitor is Murthal (~5.8 km) with Narela as secondary.",
+    "stations": [
+      {
+        "station_id": "S1",
+        "distance_km": 5.82
+      },
+      {
+        "station_id": "S2",
+        "distance_km": 20.23
+      }
+    ]
+  },
+  "B": {
+    "ground_id": "B",
+    "name": "North Delhi / DTU Ground",
+    "city": "Delhi",
+    "lat": 28.745,
+    "lon": 77.115,
+    "description": "Tight station pair (DTU & Rohini ~2 km apart) ideal for testing freshness & distance weighting.",
+    "stations": [
+      {
+        "station_id": "S4",
+        "distance_km": 0.67
+      },
+      {
+        "station_id": "S5",
+        "distance_km": 1.47
+      }
+    ]
+  },
+  "C": {
+    "ground_id": "C",
+    "name": "Narela\u2013Alipur Outer Ground",
+    "city": "Delhi",
+    "lat": 28.819,
+    "lon": 77.127,
+    "description": "Mid-distance pair between Narela and Alipur (~5 km apart) on the Haryana\u2013Delhi corridor.",
+    "stations": [
+      {
+        "station_id": "S2",
+        "distance_km": 2.47
+      },
+      {
+        "station_id": "S3",
+        "distance_km": 2.57
+      }
+    ]
+  }
+}

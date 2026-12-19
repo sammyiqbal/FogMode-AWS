@@ -1,0 +1,345 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  Clear Air Window (PM2.5 forecasting on AWS) — DynamoDB tables, IAM roles,
+  API Gateway HTTP API, CloudWatch Alarms, and api_forecast Lambda.
+  S3 bucket and SSM secrets are created in Phases 0 & 2.
+
+Parameters:
+  BucketName:
+    Type: String
+    Default: clear-air-window-sammyiqbal-972858649798
+  CorsOrigin:
+    Type: String
+    Default: "*"
+  AlarmEmail:
+    Type: String
+    Default: ""
+
+Conditions:
+  HasAlarmEmail: !Not [!Equals [!Ref AlarmEmail, ""]]
+
+Resources:
+  # -------------------------
+  # 5 DynamoDB Tables (On-Demand + TTL)
+  # -------------------------
+  StationsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: caw_stations
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: station_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: station_id
+          KeyType: HASH
+      Tags:
+        - Key: project
+          Value: clear-air-window
+
+  GroundsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: caw_grounds
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: ground_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: ground_id
+          KeyType: HASH
+      Tags:
+        - Key: project
+          Value: clear-air-window
+
+  ReadingsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: caw_readings
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: station_id
+          AttributeType: S
+        - AttributeName: ts_utc
+          AttributeType: S
+      KeySchema:
+        - AttributeName: station_id
+          KeyType: HASH
+        - AttributeName: ts_utc
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        AttributeName: ttl_epoch
+        Enabled: true
+      Tags:
+        - Key: project
+          Value: clear-air-window
+
+  ForecastsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: caw_forecasts
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: station_id
+          AttributeType: S
+        - AttributeName: target_ts_utc
+          AttributeType: S
+      KeySchema:
+        - AttributeName: station_id
+          KeyType: HASH
+        - AttributeName: target_ts_utc
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        AttributeName: ttl_epoch
+        Enabled: true
+      Tags:
+        - Key: project
+          Value: clear-air-window
+
+  RecommendationsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: caw_recommendations
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: ground_id
+          AttributeType: S
+        - AttributeName: issued_at
+          AttributeType: S
+      KeySchema:
+        - AttributeName: ground_id
+          KeyType: HASH
+        - AttributeName: issued_at
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        AttributeName: ttl_epoch
+        Enabled: true
+      Tags:
+        - Key: project
+          Value: clear-air-window
+
+  # -------------------------
+  # Least-Privilege IAM Role for api_forecast Lambda
+  # -------------------------
+  ApiForecastRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: caw-api-forecast-role
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: caw-api-forecast-least-priv
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:Query
+                  - dynamodb:Scan
+                Resource:
+                  - !GetAtt StationsTable.Arn
+                  - !GetAtt GroundsTable.Arn
+                  - !GetAtt RecommendationsTable.Arn
+                  - !GetAtt ForecastsTable.Arn
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/caw-api-forecast:*"
+      Tags:
+        - Key: project
+          Value: clear-air-window
+
+  # -------------------------
+  # Least-Privilege IAM Role for SageMaker Training Jobs
+  # -------------------------
+  SageMakerTrainingRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: caw-sagemaker-training-role
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: sagemaker.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSageMakerFullAccess
+      Policies:
+        - PolicyName: caw-sagemaker-s3-access
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:ListBucket
+                Resource:
+                  - !Sub "arn:aws:s3:::${BucketName}"
+                  - !Sub "arn:aws:s3:::${BucketName}/*"
+      Tags:
+        - Key: project
+          Value: clear-air-window
+
+  # -------------------------
+  # API Lambda (code updated from deploy script)
+  # -------------------------
+  ApiForecastFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: caw-api-forecast
+      Runtime: python3.11
+      Handler: api_forecast.handler
+      Role: !GetAtt ApiForecastRole.Arn
+      MemorySize: 256
+      Timeout: 15
+      Environment:
+        Variables:
+          STATIONS_TABLE: !Ref StationsTable
+          GROUNDS_TABLE: !Ref GroundsTable
+          RECOMMENDATIONS_TABLE: !Ref RecommendationsTable
+          CORS_ORIGIN: !Ref CorsOrigin
+      Code:
+        ZipFile: |
+          import json
+          def handler(event, context):
+              return {"statusCode": 200, "body": json.dumps({"status": "placeholder"})}
+      Tags:
+        - Key: project
+          Value: clear-air-window
+
+  # -------------------------
+  # API Gateway (HTTP API) with Throttling & CORS
+  # -------------------------
+  HttpApi:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: clear-air-window-api
+      ProtocolType: HTTP
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref CorsOrigin
+        AllowMethods:
+          - GET
+          - OPTIONS
+        AllowHeaders:
+          - Content-Type
+      Tags:
+        project: clear-air-window
+
+  ApiIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref HttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt ApiForecastFunction.Arn
+      PayloadFormatVersion: "2.0"
+
+  RouteForecast:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: "GET /forecast"
+      Target: !Sub "integrations/${ApiIntegration}"
+
+  RouteStations:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: "GET /stations"
+      Target: !Sub "integrations/${ApiIntegration}"
+
+  RouteHealth:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: "GET /health"
+      Target: !Sub "integrations/${ApiIntegration}"
+
+  DefaultStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref HttpApi
+      StageName: "$default"
+      AutoDeploy: true
+      DefaultRouteSettings:
+        ThrottlingRateLimit: 10
+        ThrottlingBurstLimit: 20
+
+  ApiLambdaPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ApiForecastFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/*/*"
+
+  # -------------------------
+  # CloudWatch Alarms (data age > 180 min & API Lambda errors)
+  # -------------------------
+  AlarmTopic:
+    Type: AWS::SNS::Topic
+    Condition: HasAlarmEmail
+    Properties:
+      TopicName: caw-alerts
+      Subscription:
+        - Protocol: email
+          Endpoint: !Ref AlarmEmail
+
+  DataAgeAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: caw-data-age-gt-180m
+      AlarmDescription: Fires when OpenAQ reading age exceeds 3 hours (180 minutes)
+      Namespace: ClearAirWindow
+      MetricName: data_age_minutes
+      Statistic: Maximum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 180
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  ApiErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: caw-api-forecast-errors
+      AlarmDescription: Fires when api_forecast Lambda fails twice in a row
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref ApiForecastFunction
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+Outputs:
+  ApiUrl:
+    Description: Public HTTP API invoke URL (set as VITE_API_URL in Amplify)
+    Value: !GetAtt HttpApi.ApiEndpoint
+  SageMakerTrainingRoleArn:
+    Description: IAM Role ARN for SageMaker SKLearn training jobs
+    Value: !GetAtt SageMakerTrainingRole.Arn
+  StationsTableName:
+    Value: !Ref StationsTable
+  GroundsTableName:
+    Value: !Ref GroundsTable
+  ReadingsTableName:
+    Value: !Ref ReadingsTable
+  ForecastsTableName:
+    Value: !Ref ForecastsTable
+  RecommendationsTableName:
+    Value: !Ref RecommendationsTable

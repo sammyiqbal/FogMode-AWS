@@ -30,8 +30,8 @@ def fetch_firms_csv(
     key = map_key or os.environ.get("FIRMS_MAP_KEY") or os.environ.get("FIRMS_KEY")
     if not key:
         raise ValueError("FIRMS_MAP_KEY is required for NASA FIRMS API calls.")
-    if not (1 <= day_range <= 10):
-        raise ValueError("FIRMS DAY_RANGE must be between 1 and 10.")
+    if not (1 <= day_range <= 5):
+        raise ValueError("FIRMS DAY_RANGE must be between 1 and 5 (current API limit).")
 
     url = f"{FIRMS_AREA_BASE}/{key}/{source}/{bbox}/{day_range}"
     if date:
@@ -42,16 +42,19 @@ def fetch_firms_csv(
         resp = requests.get(url, timeout=timeout)
         if resp.status_code in (429, 500, 502, 503, 504):
             if attempt == max_retries - 1:
-                resp.raise_for_status()
+                raise RuntimeError(f"FIRMS HTTP {resp.status_code} for {source} day_range={day_range} date={date}")
             time.sleep(backoff)
             backoff *= 2
             continue
-        resp.raise_for_status()
+        if not resp.ok:
+            raise RuntimeError(
+                f"FIRMS HTTP {resp.status_code} for {source} day_range={day_range} date={date}: {resp.text[:160]}"
+            )
         text = resp.text.strip()
         if not text or text.lower().startswith("invalid"):
             raise RuntimeError(f"NASA FIRMS API returned unexpected response: {text[:200]}")
         return pd.read_csv(io.StringIO(text))
-    raise RuntimeError(f"Failed FIRMS request: {url}")
+    raise RuntimeError(f"Failed FIRMS request for {source} day_range={day_range} date={date}")
 
 
 def aggregate_daily_fires(df: pd.DataFrame) -> pd.DataFrame:

@@ -151,12 +151,12 @@ def clean_and_resample_hourly(
     work = work.dropna(subset=["ts_utc"]).sort_values(["station_id", "ts_utc", "source_ts_utc"])
     work = work.drop_duplicates(subset=["station_id", "ts_utc"], keep="last")
 
-    t_min = pd.Timestamp(start_utc, tz="UTC") if start_utc is not None else work["ts_utc"].min()
-    t_max = pd.Timestamp(end_utc, tz="UTC") if end_utc is not None else work["ts_utc"].max()
-    if t_min.tzinfo is None:
-        t_min = t_min.tz_localize("UTC")
-    if t_max.tzinfo is None:
-        t_max = t_max.tz_localize("UTC")
+    def _to_utc_ts(val):
+        ts = pd.Timestamp(val)
+        return ts.tz_localize("UTC") if ts.tzinfo is None else ts.tz_convert("UTC")
+
+    t_min = _to_utc_ts(start_utc) if start_utc is not None else work["ts_utc"].min()
+    t_max = _to_utc_ts(end_utc) if end_utc is not None else work["ts_utc"].max()
     hourly_grid = pd.date_range(t_min.floor("h"), t_max.floor("h"), freq="h", tz="UTC")
 
     cleaned_frames: list[pd.DataFrame] = []
