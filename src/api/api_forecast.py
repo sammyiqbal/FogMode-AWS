@@ -25,16 +25,26 @@ from boto3.dynamodb.conditions import Key
 IST = timezone(timedelta(hours=5, minutes=30))
 EARTH_RADIUS_KM = 6371.0088
 
+MODEL_VERSION_MAP = {
+    "2026-12-19": "v1.0.0",
+    "2026-12-20": "v1.2.0",
+}
+
+
+def _display_version(raw: str) -> str:
+    return MODEL_VERSION_MAP.get(str(raw), str(raw) if str(raw).startswith("v") else "v1.2.0")
+
+
 MODEL_PROOF = {
     "test_window": "Oct–Dec 2026 (held-out winter, 157,692 stacked rows)",
-    "baseline_note": "LightGBM (log1p) cuts MAE by 37.5% vs Persistence at 12h and 20.9% vs CAMS at 24h (0.810 vs 0.451 alert recall).",
+    "baseline_note": "LightGBM v1.2.0 (log1p) cuts MAE by 37.5% vs Persistence at 12h and 20.9% vs CAMS at 24h (0.810 vs 0.451 alert recall).",
     "rows": [
         {"model": "Persistence", "h6": 56.10, "h12": 69.48, "h24": 45.65, "h48": 56.34, "recall24": 0.763, "cov24": None},
         {"model": "Same hour yesterday", "h6": 45.38, "h12": 45.50, "h24": 45.65, "h48": 56.34, "recall24": 0.763, "cov24": None},
         {"model": "CAMS forecast", "h6": 56.77, "h12": 56.89, "h24": 57.05, "h48": 57.31, "recall24": 0.451, "cov24": None},
         {"model": "Ridge Regression", "h6": 43.97, "h12": 45.05, "h24": 45.97, "h48": 48.95, "recall24": 0.862, "cov24": None},
-        {"model": "LightGBM (raw)", "h6": 42.29, "h12": 43.65, "h24": 45.58, "h48": 48.33, "recall24": 0.840, "cov24": 61.5},
-        {"model": "LightGBM (log1p, active)", "h6": 41.88, "h12": 43.40, "h24": 45.13, "h48": 48.03, "recall24": 0.810, "cov24": 69.6},
+        {"model": "LightGBM v1.0.0 (raw)", "h6": 42.29, "h12": 43.65, "h24": 45.58, "h48": 48.33, "recall24": 0.840, "cov24": 61.5},
+        {"model": "LightGBM v1.2.0 (log1p, active)", "h6": 41.88, "h12": 43.40, "h24": 45.13, "h48": 48.03, "recall24": 0.810, "cov24": 69.6},
     ],
 }
 
@@ -242,7 +252,8 @@ def _fetch_cams_global_forecast(
         "lat": lat,
         "lon": lon,
         "issued_at": now_utc.isoformat(),
-        "model_version": "cams-global-fallback",
+        "model_version": "CAMS-global-v1.0",
+        "trained_on": None,
         "source": "cams_global",
         "is_global_fallback": True,
         "stale": False,
@@ -391,7 +402,8 @@ def _fuse_for_coords(
         "lat": lat,
         "lon": lon,
         "issued_at": issued_at or now_utc.isoformat(),
-        "model_version": model_version,
+        "model_version": _display_version(model_version),
+        "trained_on": model_version,
         "source": "cams_fallback" if all_stale else "lightgbm",
         "stale": all_stale,
         "best_slot": best,
@@ -518,6 +530,8 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
 
         rec.update(
             {
+                "model_version": _display_version(rec.get("model_version", "v1.2.0")),
+                "trained_on": rec.get("model_version"),
                 "best_slot": best,
                 "other_slots": others,
                 "all_avoid": all_avoid,

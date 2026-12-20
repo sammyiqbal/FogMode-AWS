@@ -53,28 +53,26 @@ function App() {
   const isGlobalCity = Boolean(activeLocation.isGlobal);
 
   const nearbyGrounds = useMemo(
-    () => (isGlobalCity ? [] : findNearbyGrounds(activeLocation.lat, activeLocation.lon, 4)),
-    [activeLocation, isGlobalCity]
+    () => findNearbyGrounds(activeLocation.lat, activeLocation.lon, 4, 60),
+    [activeLocation]
   );
 
   const selectedGround = useMemo(() => {
-    if (isGlobalCity) {
-      return {
-        id: activeLocation.id,
-        name: activeLocation.label,
-        shortName: activeLocation.label,
-        area: activeLocation.group || "India (Global CAMS)",
-        lat: activeLocation.lat,
-        lon: activeLocation.lon,
-        isGlobal: true,
-      };
-    }
     const inNearby = nearbyGrounds.find((g) => g.id === selectedGroundId);
     if (inNearby) return inNearby;
-    const any = PRACTICE_GROUNDS.find((g) => g.id === selectedGroundId);
-    if (any) return { ...any, distanceKm: nearbyGrounds[0]?.distanceKm };
-    return nearbyGrounds[0];
-  }, [isGlobalCity, activeLocation, nearbyGrounds, selectedGroundId]);
+    const anyGround = PRACTICE_GROUNDS.find((g) => g.id === selectedGroundId);
+    if (anyGround) return anyGround;
+    if (nearbyGrounds.length > 0) return nearbyGrounds[0];
+    return {
+      id: activeLocation.id,
+      name: activeLocation.label,
+      shortName: activeLocation.label,
+      area: activeLocation.group || "India (Global CAMS)",
+      lat: activeLocation.lat,
+      lon: activeLocation.lon,
+      isGlobal: true,
+    };
+  }, [activeLocation, nearbyGrounds, selectedGroundId]);
 
   const loadSelected = async (g = selectedGround) => {
     if (!g) return;
@@ -116,7 +114,7 @@ function App() {
   }, [selectedGround.id, selectedGround.lat, selectedGround.lon, hours, day]);
 
   useEffect(() => {
-    if (isGlobalCity || !nearbyGrounds.length) return;
+    if (!nearbyGrounds.length) return;
     let cancelled = false;
     (async () => {
       const updates = {};
@@ -143,16 +141,16 @@ function App() {
       }
     })();
     return () => { cancelled = true; };
-  }, [isGlobalCity, nearbyGrounds.map((g) => g.id).join(","), hours, day]);
+  }, [nearbyGrounds.map((g) => g.id).join(","), hours, day]);
 
   const handleLocationChange = (newLocId) => {
     setGpsStatus("");
     setSearchResults([]);
     setSearchError("");
     setLocId(newLocId);
-    const ncr = NCR_LOCATIONS.find((l) => l.id === newLocId);
-    if (ncr) {
-      const nearest = findNearbyGrounds(ncr.lat, ncr.lon, 1)[0];
+    const chosen = NCR_LOCATIONS.find((l) => l.id === newLocId) || INDIA_CITIES.find((c) => c.id === newLocId);
+    if (chosen) {
+      const nearest = findNearbyGrounds(chosen.lat, chosen.lon, 1, 60)[0];
       if (nearest) setSelectedGroundId(nearest.id);
     }
   };
@@ -321,10 +319,10 @@ function App() {
             )}
           </form>
 
-          {!isGlobalCity && (
+          {nearbyGrounds.length > 0 && (
             <div>
               <label htmlFor="ground-select">
-                {lang === "hi" ? "2. मैदान चुनें (14 दिल्ली-NCR मैदान)" : "2. Pick a cricket ground (14 Delhi-NCR venues)"}
+                {lang === "hi" ? `2. मैदान चुनें (${nearbyGrounds.length} पास के मैदान)` : `2. Pick a cricket ground (${PRACTICE_GROUNDS.length} venues across India)`}
               </label>
               <select id="ground-select" value={selectedGround.id} onChange={(e) => setSelectedGroundId(e.target.value)}>
                 <optgroup label={`Nearest to ${activeLocation.label}`}>
@@ -332,7 +330,7 @@ function App() {
                     <option key={g.id} value={g.id}>{g.name} ({g.distanceKm.toFixed(1)} km away)</option>
                   ))}
                 </optgroup>
-                <optgroup label="All other Delhi-NCR grounds">
+                <optgroup label="All other Delhi-NCR & India venues">
                   {PRACTICE_GROUNDS.filter((g) => !nearbyGrounds.some((n) => n.id === g.id)).map((g) => (
                     <option key={g.id} value={g.id}>{g.name} — {g.area}</option>
                   ))}

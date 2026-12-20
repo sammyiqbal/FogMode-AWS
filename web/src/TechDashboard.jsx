@@ -7,8 +7,8 @@ const FULL_CLF_METRICS = [
   { model: "Same hour yesterday", mae: 45.65, rmse: 67.28, r2: 0.435, prec: 0.790, rec: 0.763, f1: 0.777, auc: 0.865, cov: "—" },
   { model: "CAMS global forecast", mae: 57.05, rmse: 84.81, r2: 0.100, prec: 0.759, rec: 0.451, f1: 0.566, auc: 0.798, cov: "—" },
   { model: "Ridge Regression", mae: 45.97, rmse: 63.99, r2: 0.488, prec: 0.710, rec: 0.862, f1: 0.779, auc: 0.870, cov: "—" },
-  { model: "LightGBM (raw, v1)", mae: 45.58, rmse: 62.84, r2: 0.506, prec: 0.727, rec: 0.840, f1: 0.780, auc: 0.873, cov: "61.5%" },
-  { model: "LightGBM (log1p, active)", mae: 45.13, rmse: 63.66, r2: 0.493, prec: 0.749, rec: 0.810, f1: 0.778, auc: 0.876, cov: "69.6%" },
+  { model: "LightGBM v1.0.0 (raw)", mae: 45.58, rmse: 62.84, r2: 0.506, prec: 0.727, rec: 0.840, f1: 0.780, auc: 0.873, cov: "61.5%" },
+  { model: "LightGBM v1.2.0 (log1p, active)", mae: 45.13, rmse: 63.66, r2: 0.493, prec: 0.749, rec: 0.810, f1: 0.778, auc: 0.876, cov: "69.6%" },
 ];
 
 function fmtTimeIST(iso) {
@@ -143,6 +143,7 @@ export default function TechDashboard({ data, selectedGround, nearbyGrounds, nea
         <p className="section-sub">
           Coords: <code>{selectedGround.lat.toFixed(4)}, {selectedGround.lon.toFixed(4)}</code> · Issued UTC:{" "}
           <code>{data.issued_at}</code> · Source: <code>{data.source}</code>
+          {data.trained_on ? <> · Trained: <code>{data.trained_on}</code></> : null}
         </p>
         <div className="kpi-grid">
           <div className="kpi">

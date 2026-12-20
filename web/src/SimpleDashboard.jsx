@@ -341,21 +341,23 @@ export default function SimpleDashboard({
         )}
       </div>
 
-      {/* Bottom Row: Nearby Grounds (NCR) + Easy Units & Score Guide */}
-      <div className={`dash-grid ${!isGlobal ? "cols-2" : ""}`}>
-        {!isGlobal && (
+      {/* Bottom Row: Nearby Grounds (Delhi-NCR & Major Indian Cities) + Easy Units & Score Guide */}
+      <div className={`dash-grid ${nearbyGrounds.length > 0 ? "cols-2" : ""}`}>
+        {nearbyGrounds.length > 0 && (
           <section className="card">
             <h2 className="section-title">
               {lang === "hi" ? "आपके पास के क्रिकेट मैदान" : "Cricket grounds nearest to you"}
             </h2>
             <p className="section-sub">
-              Tap any ground to load its own live air-quality forecast and trust badge.
+              {isGlobal
+                ? "Real stadiums near this city (city-level CAMS ~45 km grid — grounds in the same city share the regional forecast)."
+                : "Tap any ground to load its own live air-quality forecast and trust badge."}
             </p>
             <div className="grounds-grid">
               {nearbyGrounds.map((g) => {
                 const sum = nearbySummaries[g.id];
                 const gv = sum ? friendlyVerdict(sum.verdict, lang) : null;
-                const isBest = g.id === bestPickId && Boolean(sum);
+                const isBest = g.id === bestPickId && Boolean(sum) && !isGlobal;
                 return (
                   <button
                     key={g.id}
@@ -363,6 +365,7 @@ export default function SimpleDashboard({
                     onClick={() => onSelectGround(g)}
                   >
                     {isBest && <span className="rec-badge">{lang === "hi" ? "सबसे साफ़" : "Cleanest nearby"}</span>}
+                    {isGlobal && <span className="rec-badge" style={{ background: "#1e40af" }}>City CAMS</span>}
                     <div className="g-id">
                       <span>{g.shortName}</span>
                       {gv && <span className={`mini-pill ${gv.cls}`}>{gv.pill.split(" ")[0]}</span>}

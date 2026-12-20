@@ -16,6 +16,26 @@ export const PRACTICE_GROUNDS = [
   { id: "dda_dwarka", name: "DDA Sports Complex, Dwarka Sec-11", shortName: "DDA Dwarka", area: "Dwarka, West Delhi", lat: 28.5911, lon: 77.0515 },
   { id: "tau_devi_lal", name: "Tau Devi Lal Stadium", shortName: "Tau Devi Lal", area: "Gurugram, Haryana", lat: 28.4422, lon: 77.0364, outsideCore: true },
   { id: "noida_stadium", name: "Noida Stadium, Sec-21A", shortName: "Noida Stadium", area: "Noida, UP", lat: 28.5894, lon: 77.3395, outsideCore: true },
+
+  // Major Indian Cities — real verified venues (city-level CAMS ~45 km grid)
+  { id: "chinnaswamy", name: "M. Chinnaswamy Stadium", shortName: "Chinnaswamy", area: "Bengaluru, Karnataka", lat: 12.9788, lon: 77.5995, isGlobal: true },
+  { id: "ksca_alur", name: "KSCA Cricket Grounds, Alur", shortName: "KSCA Alur", area: "Bengaluru, Karnataka", lat: 13.0881, lon: 77.4479, isGlobal: true },
+  { id: "wankhede", name: "Wankhede Stadium", shortName: "Wankhede", area: "Mumbai, Maharashtra", lat: 18.9389, lon: 72.8258, isGlobal: true },
+  { id: "brabourne", name: "Brabourne Stadium", shortName: "Brabourne", area: "Mumbai, Maharashtra", lat: 18.9322, lon: 72.8247, isGlobal: true },
+  { id: "dy_patil", name: "DY Patil Stadium", shortName: "DY Patil", area: "Navi Mumbai, Maharashtra", lat: 19.0419, lon: 73.0267, isGlobal: true },
+  { id: "eden_gardens", name: "Eden Gardens", shortName: "Eden Gardens", area: "Kolkata, West Bengal", lat: 22.5646, lon: 88.3433, isGlobal: true },
+  { id: "salt_lake", name: "Salt Lake Stadium", shortName: "Salt Lake", area: "Kolkata, West Bengal", lat: 22.5690, lon: 88.4090, isGlobal: true },
+  { id: "chepauk", name: "M. A. Chidambaram Stadium (Chepauk)", shortName: "Chepauk", area: "Chennai, Tamil Nadu", lat: 13.0628, lon: 80.2794, isGlobal: true },
+  { id: "narendra_modi", name: "Narendra Modi Stadium", shortName: "Narendra Modi", area: "Ahmedabad, Gujarat", lat: 23.0914, lon: 72.5972, isGlobal: true },
+  { id: "sawai_mansingh", name: "Sawai Mansingh Stadium", shortName: "Sawai Mansingh", area: "Jaipur, Rajasthan", lat: 26.8940, lon: 75.8032, isGlobal: true },
+  { id: "uppal_hyd", name: "Rajiv Gandhi Intl Cricket Stadium", shortName: "Uppal Stadium", area: "Hyderabad, Telangana", lat: 17.4064, lon: 78.5503, isGlobal: true },
+  { id: "gymkhana_hyd", name: "Secunderabad Gymkhana Ground", shortName: "Gymkhana", area: "Hyderabad, Telangana", lat: 17.4447, lon: 78.4892, isGlobal: true },
+  { id: "mca_pune", name: "MCA Stadium, Gahunje", shortName: "MCA Pune", area: "Pune, Maharashtra", lat: 18.6744, lon: 73.7067, isGlobal: true },
+  { id: "poona_club", name: "Poona Club Ground", shortName: "Poona Club", area: "Pune, Maharashtra", lat: 18.5233, lon: 73.8794, isGlobal: true },
+  { id: "ekana_lko", name: "BRSABV Ekana Cricket Stadium", shortName: "Ekana Stadium", area: "Lucknow, UP", lat: 26.8111, lon: 81.0169, isGlobal: true },
+  { id: "pca_mohali", name: "PCA Stadium, Mohali", shortName: "PCA Mohali", area: "Chandigarh / Mohali", lat: 30.7256, lon: 76.7258, isGlobal: true },
+  { id: "jln_kochi", name: "Jawaharlal Nehru Stadium", shortName: "JLN Kochi", area: "Kochi, Kerala", lat: 9.9972, lon: 76.3011, isGlobal: true },
+  { id: "fatorda_goa", name: "Fatorda Stadium (JLN)", shortName: "Fatorda Goa", area: "Margao, Goa", lat: 15.2895, lon: 73.9624, isGlobal: true },
 ];
 
 export const NCR_LOCATIONS = [
@@ -63,11 +83,12 @@ export function haversineKm(lat1, lon1, lat2, lon2) {
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
 }
 
-export function findNearbyGrounds(lat, lon, limit = 4) {
+export function findNearbyGrounds(lat, lon, limit = 4, maxDistKm = 60) {
   return PRACTICE_GROUNDS.map((g) => ({
     ...g,
     distanceKm: haversineKm(lat, lon, g.lat, g.lon),
   }))
+    .filter((g) => g.distanceKm <= maxDistKm)
     .sort((a, b) => a.distanceKm - b.distanceKm)
     .slice(0, limit);
 }
