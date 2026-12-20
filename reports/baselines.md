@@ -1,4 +1,4 @@
-# Phase 4 — Baseline Scores on Held-Out Test Winter
+# Baseline Scores on Held-Out Test Winter (Oct–Dec 2026)
 
 - **Train split:** `2025-02-01T00:00:00Z` → `2026-01-31T23:00:00Z`
 - **Validation split:** `2026-02-01T00:00:00Z` → `2026-03-31T23:00:00Z`

@@ -1,6 +1,7 @@
-# Phase 6 — Feature-Group Ablation Study (Held-Out Test Winter)
+# Feature-Group Ablation Study (`v1.0.0` Baseline, Held-Out Test Winter)
 
-Positive `Δ MAE @ 24h` means removing that feature group **hurt** accuracy (larger error).
+Positive `Δ MAE @ 24h` means removing that feature group **hurt** accuracy (larger error).  
+*Note:* Removing brittle absolute weather levels slightly improved MAE (`−1.48 µg/m³`) across spring validation → winter test, directly motivating the shift-invariant feature set in **`v1.3.0`** (see [full_metrics.md](full_metrics.md)).
 
 | Variant | # Features | MAE @ 6h | MAE @ 12h | MAE @ 24h | MAE @ 48h | Δ MAE @ 24h | 80% Cov @ 24h |
 |---|---:|---:|---:|---:|---:|---:|---:|

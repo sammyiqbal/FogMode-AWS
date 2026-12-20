@@ -34,3 +34,7 @@ samconfig.toml
 .DS_Store
 .vscode/
 .idea/
+
+# Local planning / source brief (final deliverable is reports/Clear_Air_Window_IEEE_Report.pdf)
+plan.md
+Clear Air Window PM2.5 forecasting on AWS.pdf
