@@ -231,8 +231,9 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         other_grounds.sort(key=lambda g: g["q50"])
         if other_grounds:
             min_q50 = other_grounds[0]["q50"]
+            tied_count = sum(1 for x in other_grounds if abs(x["q50"] - min_q50) <= 5.0)
             for g in other_grounds:
-                g["is_tied"] = abs(g["q50"] - min_q50) <= 5.0 and len(other_grounds) > 1
+                g["is_tied"] = tied_count > 1 and abs(g["q50"] - min_q50) <= 5.0
             other_grounds.sort(key=lambda g: (0 if g["is_tied"] else 1, -g["confidence"] if g["is_tied"] else 0, g["q50"]))
 
         rec.update(
