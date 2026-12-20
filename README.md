@@ -7,7 +7,7 @@ Forecasts hourly fine particles (PM2.5, µg/m³) for the next **48 hours** at 6 
   - `GET /stations`
   - `GET /forecast?ground=A&hours=2` (grounds: `A`, `B`, `C`)
 - **S3 Bucket (private):** `clear-air-window-sammyiqbal-972858649798` (`raw/`, `clean/`, `models/`)
-- **Active Model Version:** `2026-12-19` (`models/current.json` pointer on S3)
+- **Active Model Version:** `2026-12-20` (`log1p` + L2-regularized LightGBM quantile; `models/current.json` pointer on S3)
 
 ---
 
@@ -24,7 +24,8 @@ Strict chronological split — never shuffled; `target_ts_utc` never crosses spl
 | Same hour yesterday | 45.38 | 45.50 | 45.65 | 56.34 | 0.345 | 0.763 | — |
 | CAMS global forecast | 56.77 | 56.89 | 57.05 | 57.31 | 0.181 | 0.451 | — |
 | Ridge Regression | 43.97 | 45.05 | 45.97 | 48.95 | 0.352 | 0.862 | — |
-| **LightGBM (quantile)** | **42.29** | **43.65** | **45.58** | **48.33** | **0.372** | **0.840** | **61.5%** |
+| LightGBM (raw, `2026-12-19`) | 42.29 | 43.65 | 45.58 | 48.33 | 0.372 | 0.840 | 61.5% |
+| **LightGBM (`log1p`, active `2026-12-20`)** | **41.88** | **43.40** | **45.13** | **48.03** | **0.375** | **0.810** | **69.6%** |
 
 **Feature-Group Ablation @ 24h** (see [reports/ablation.md](reports/ablation.md) — positive Δ means dropping hurt accuracy):
 - **No neighbours:** `+3.84 µg/m³` (largest positive impact)

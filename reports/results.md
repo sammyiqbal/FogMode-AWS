@@ -1,12 +1,21 @@
 # Model Comparison Results (Held-Out Test Winter)
 
-- **Model version:** `2026-12-19`
+- **Active Model Version:** `2026-12-20` (`log1p` target + L2 regularization; previous raw baseline `2026-12-19` kept for comparison)
 - **Train rows:** `654,065` | **Val rows:** `117,771` | **Test rows:** `157,692`
-- **Features:** `71` | **Val 80% coverage:** `76.6%`
+- **Features:** `71` | **Val 80% coverage (`2026-12-20`):** `75.9%` | **Test 80% coverage @ 6h / 12h / 24h / 48h:** `72.9% / 71.9% / 69.6% / 67.9%`
 
 > *Note:* CPCB AQI bands are officially defined for 24-hour averages; hourly band accuracy is an approximation.
 
-## Test Set Performance by Horizon
+## Test Set Performance — Active Model (`2026-12-20`, `log1p` + L2-Regularized LightGBM)
+
+| Horizon (h) | N | MAE (µg/m³) | RMSE (µg/m³) | Skill vs Persist | Exact Band | Within 1 Band | 80% Coverage | Pinball Avg | Alert Prec (>120) | Alert Rec (>120) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 6 | 9,938 | **41.88** | 60.53 | **0.253** | 0.471 | 0.869 | 72.9% | 13.40 | — | — |
+| 12 | 9,908 | **43.40** | 61.88 | **0.375** | 0.454 | 0.860 | 71.9% | 13.83 | 0.748 | 0.829 |
+| 24 | 9,853 | **45.13** | 63.66 | **0.011** | 0.437 | 0.847 | 69.6% | 14.33 | 0.749 | 0.810 |
+| 48 | 9,785 | **48.03** | 67.56 | **0.147** | 0.408 | 0.822 | 67.9% | 15.29 | — | — |
+
+## Previous Versions & Comparison Models
 
 | Model | Horizon (h) | N | MAE (µg/m³) | RMSE (µg/m³) | Skill vs Persist | Exact Band | Within 1 Band | 80% Coverage | Pinball Avg | Alert Prec (>120) | Alert Rec (>120) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|

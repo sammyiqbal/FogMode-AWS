@@ -53,11 +53,18 @@ def load_local_models(model_dir: Path) -> dict[str, Any]:
     if key in _MODEL_CACHE:
         return _MODEL_CACHE[key]
     feature_cols = json.loads((model_dir / "feature_columns.json").read_text())
+    metrics_path = model_dir / "metrics.json"
+    metrics = json.loads(metrics_path.read_text()) if metrics_path.exists() else {}
     boosters = {
         tag: lgb.Booster(model_file=str(model_dir / f"model_{tag}.txt"))
         for tag in ("q10", "q50", "q90")
     }
-    bundle = {"feature_cols": feature_cols, "boosters": boosters, "version": model_dir.name}
+    bundle = {
+        "feature_cols": feature_cols,
+        "boosters": boosters,
+        "version": model_dir.name,
+        "target_transform": metrics.get("target_transform", "none"),
+    }
     _MODEL_CACHE[key] = bundle
     return bundle
 
@@ -166,6 +173,8 @@ def run_live_cycle(
     p10 = bundle["boosters"]["q10"].predict(X)
     p50 = bundle["boosters"]["q50"].predict(X)
     p90 = bundle["boosters"]["q90"].predict(X)
+    if bundle.get("target_transform") == "log1p":
+        p10, p50, p90 = np.expm1(p10), np.expm1(p50), np.expm1(p90)
 
     sorted_q = np.sort(np.clip(np.vstack([p10, p50, p90]), 0.0, None), axis=0)
     stacked["q10"] = sorted_q[0]
