@@ -21,7 +21,13 @@ import numpy as np
 import pandas as pd
 from dotenv import load_dotenv
 
-from src.features.build_features import ALL_HORIZONS, build_stacked_dataset, compute_base_station_features
+from src.features.build_features import (
+    ALL_HORIZONS,
+    add_v13_features,
+    build_stacked_dataset,
+    compute_base_station_features,
+    compute_log_anchor,
+)
 from src.inference.recommend import (
     fuse_ground_hourly,
     rank_practice_slots,
@@ -55,15 +61,26 @@ def load_local_models(model_dir: Path) -> dict[str, Any]:
     feature_cols = json.loads((model_dir / "feature_columns.json").read_text())
     metrics_path = model_dir / "metrics.json"
     metrics = json.loads(metrics_path.read_text()) if metrics_path.exists() else {}
-    boosters = {
-        tag: lgb.Booster(model_file=str(model_dir / f"model_{tag}.txt"))
-        for tag in ("q10", "q50", "q90")
-    }
+    target_transform = metrics.get("target_transform", "none")
+    if target_transform == "v13_3way_ensemble":
+        boosters = {
+            f"{family}_{tag}": lgb.Booster(model_file=str(model_dir / f"model_{family}_{tag}.txt"))
+            for family in ("direct", "resid", "raw")
+            for tag in ("q10", "q50", "q90")
+        }
+    else:
+        boosters = {
+            tag: lgb.Booster(model_file=str(model_dir / f"model_{tag}.txt"))
+            for tag in ("q10", "q50", "q90")
+        }
     bundle = {
         "feature_cols": feature_cols,
         "boosters": boosters,
-        "version": model_dir.name,
-        "target_transform": metrics.get("target_transform", "none"),
+        "version": metrics.get("model_version", model_dir.name),
+        "dir_name": model_dir.name,
+        "target_transform": target_transform,
+        "ensemble_weights": metrics.get("ensemble_weights", {}),
+        "quantile_weights": metrics.get("quantile_weights", {"direct_log1p": 0.5, "resid_log1p": 0.5, "direct_raw": 0.0}),
     }
     _MODEL_CACHE[key] = bundle
     return bundle
@@ -164,17 +181,37 @@ def run_live_cycle(
 
     base = compute_base_station_features(live_ds, stations_meta=stations, include_neighbours=True, include_freshness=True)
     stacked_all = build_stacked_dataset(base, wf, horizons=ALL_HORIZONS, include_target=False)
-    stacked = stacked_all[stacked_all["ts_utc"] == now_utc].copy()
 
     # Load model and predict with exact feature ordering
     bundle = load_local_models(model_dir)
+    if bundle.get("target_transform") == "v13_3way_ensemble":
+        stacked_all = add_v13_features(stacked_all, live_ds)
+    stacked = stacked_all[stacked_all["ts_utc"] == now_utc].copy()
     fcols = bundle["feature_cols"]
     X = stacked.reindex(columns=fcols)
-    p10 = bundle["boosters"]["q10"].predict(X)
-    p50 = bundle["boosters"]["q50"].predict(X)
-    p90 = bundle["boosters"]["q90"].predict(X)
-    if bundle.get("target_transform") == "log1p":
-        p10, p50, p90 = np.expm1(p10), np.expm1(p50), np.expm1(p90)
+
+    if bundle.get("target_transform") == "v13_3way_ensemble":
+        anc = compute_log_anchor(stacked)
+        w50 = bundle.get("ensemble_weights") or {"direct_log1p": 0.45, "resid_log1p": 0.25, "direct_raw": 0.30}
+        wq = bundle.get("quantile_weights") or {"direct_log1p": 0.50, "resid_log1p": 0.50, "direct_raw": 0.00}
+
+        def _pred_family(family: str, tag: str) -> np.ndarray:
+            v = bundle["boosters"][f"{family}_{tag}"].predict(X)
+            if family == "direct":
+                return np.clip(np.expm1(v), 0.0, None)
+            if family == "resid":
+                return np.clip(np.expm1(v + anc), 0.0, None)
+            return np.clip(v, 0.0, None)
+
+        p10 = wq["direct_log1p"] * _pred_family("direct", "q10") + wq["resid_log1p"] * _pred_family("resid", "q10") + wq["direct_raw"] * _pred_family("raw", "q10")
+        p50 = w50["direct_log1p"] * _pred_family("direct", "q50") + w50["resid_log1p"] * _pred_family("resid", "q50") + w50["direct_raw"] * _pred_family("raw", "q50")
+        p90 = wq["direct_log1p"] * _pred_family("direct", "q90") + wq["resid_log1p"] * _pred_family("resid", "q90") + wq["direct_raw"] * _pred_family("raw", "q90")
+    else:
+        p10 = bundle["boosters"]["q10"].predict(X)
+        p50 = bundle["boosters"]["q50"].predict(X)
+        p90 = bundle["boosters"]["q90"].predict(X)
+        if bundle.get("target_transform") == "log1p":
+            p10, p50, p90 = np.expm1(p10), np.expm1(p50), np.expm1(p90)
 
     sorted_q = np.sort(np.clip(np.vstack([p10, p50, p90]), 0.0, None), axis=0)
     stacked["q10"] = sorted_q[0]

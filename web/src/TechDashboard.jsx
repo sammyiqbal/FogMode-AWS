@@ -8,7 +8,8 @@ const FULL_CLF_METRICS = [
   { model: "CAMS global forecast", mae: 57.05, rmse: 84.81, r2: 0.100, prec: 0.759, rec: 0.451, f1: 0.566, auc: 0.798, cov: "—" },
   { model: "Ridge Regression", mae: 45.97, rmse: 63.99, r2: 0.488, prec: 0.710, rec: 0.862, f1: 0.779, auc: 0.870, cov: "—" },
   { model: "LightGBM v1.0.0 (raw)", mae: 45.58, rmse: 62.84, r2: 0.506, prec: 0.727, rec: 0.840, f1: 0.780, auc: 0.873, cov: "61.5%" },
-  { model: "LightGBM v1.2.0 (log1p, active)", mae: 45.13, rmse: 63.66, r2: 0.493, prec: 0.749, rec: 0.810, f1: 0.778, auc: 0.876, cov: "69.6%" },
+  { model: "LightGBM v1.2.0 (log1p)", mae: 45.13, rmse: 63.66, r2: 0.493, prec: 0.749, rec: 0.810, f1: 0.778, auc: 0.876, cov: "69.6%" },
+  { model: "LightGBM v1.3.0 (ensemble, active)", mae: 37.45, rmse: 54.78, r2: 0.625, prec: 0.817, rec: 0.787, f1: 0.802, auc: 0.908, cov: "75.1%" },
 ];
 
 function fmtTimeIST(iso) {
@@ -255,7 +256,7 @@ export default function TechDashboard({ data, selectedGround, nearbyGrounds, nea
         </section>
       )}
 
-      <div className="dash-grid cols-wide-left">
+      <div style={{ display: "grid", gap: 14 }}>
         <section className="card">
           <h2 className="section-title">Full Evaluation Metrics @ 24h (Oct–Dec 2026 Test)</h2>
           <p className="section-sub">High-smog alert threshold: <strong>PM2.5 &gt; 120 µg/m³</strong>.</p>

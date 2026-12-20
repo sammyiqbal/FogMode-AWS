@@ -41,6 +41,13 @@ from sklearn.metrics import (
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
+from src.features.build_features import (
+    TRAIN_HORIZONS,
+    add_v13_features,
+    build_stacked_dataset,
+    compute_base_station_features,
+    compute_log_anchor,
+)
 from src.training.evaluate import category_accuracy, pinball_loss
 
 PLOTS_DIR = Path("reports/plots")
@@ -156,14 +163,18 @@ def predict_lgbm_dir(model_dir: Path, test_df: pd.DataFrame) -> tuple[np.ndarray
 
 
 def feature_group_of(name: str) -> str:
+    if name.startswith("pm25_same_hr") or name in ("pm25_dev_from_24h", "pm25_log_now", "pm25_log_roll24", "pm25_log_same_hr_d1"):
+        return "v1.3 Same-Hr Anchors"
     if name.startswith("pm25_"):
         return "PM2.5 History"
     if name.startswith("nb_"):
         return "Neighbours / Upwind"
-    if name.startswith("fire_"):
+    if name.startswith("fire_") or name.startswith("log_fire_"):
         return "NASA FIRMS Fires"
     if "cams" in name:
         return "CAMS Forecast"
+    if name.startswith("fc_ventilation") or name.startswith("fc_log_ventilation") or name.startswith("delta_"):
+        return "v1.3 Physics / Deltas"
     if name.startswith("fc_"):
         return "Target Weather Forecast"
     if name in ("hours_since_last_valid", "missing_hours_last_24h", "freshness_weight"):
@@ -288,12 +299,46 @@ def main() -> None:
     ridge_pipe.fit(tr[fcols].replace([np.inf, -np.inf], np.nan), tr["target_pm25"].to_numpy(float))
     eval_df["_ridge"] = np.clip(ridge_pipe.predict(te[fcols].replace([np.inf, -np.inf], np.nan)), 0.0, None)
 
-    # Predict LightGBM raw (2026-12-19) & log1p active (2026-12-20)
+    # Predict LightGBM v1.0.0 raw (2026-12-19), v1.2.0 log1p (2026-12-20)
     r10, r50, r90 = predict_lgbm_dir(Path("models/2026-12-19"), te)
     eval_df["_lgb_raw_q10"], eval_df["_lgb_raw_q50"], eval_df["_lgb_raw_q90"] = r10, r50, r90
 
-    a10, a50, a90 = predict_lgbm_dir(Path("models/2026-12-20"), te)
-    eval_df["_lgb_act_q10"], eval_df["_lgb_act_q50"], eval_df["_lgb_act_q90"] = a10, a50, a90
+    v12_10, v12_50, v12_90 = predict_lgbm_dir(Path("models/2026-12-20"), te)
+    eval_df["_lgb_v12_q10"], eval_df["_lgb_v12_q50"], eval_df["_lgb_v12_q90"] = v12_10, v12_50, v12_90
+
+    # Predict LightGBM v1.3.0 (3-way q50 + 2-way log1p/resid q10/q90, ACTIVE) on identical test winter!
+    cfg_st = json.loads(Path("config/stations.json").read_text())
+    wf_all = pd.read_parquet("data/clean/weather_forecast.parquet")
+    base_all = compute_base_station_features(ds, stations_meta=cfg_st["stations"], include_neighbours=True, include_freshness=True)
+    st_v13 = add_v13_features(build_stacked_dataset(base_all, wf_all, horizons=TRAIN_HORIZONS, include_target=True), ds)
+    v13_dir = Path("models/v1.3.0")
+    v13_cols = json.loads((v13_dir / "feature_columns.json").read_text())
+    v13_meta = json.loads((v13_dir / "metrics.json").read_text())
+    keep_v13 = list(dict.fromkeys(["station_id", "ts_utc", "horizon_h"] + v13_cols))
+    te_v13 = eval_df[["station_id", "ts_utc", "horizon_h"]].merge(
+        st_v13[keep_v13],
+        on=["station_id", "ts_utc", "horizon_h"],
+        how="left",
+    )
+    anc_v13 = compute_log_anchor(te_v13)
+    X_v13 = te_v13[v13_cols]
+    w50 = v13_meta["ensemble_weights"]
+    wq = v13_meta["quantile_weights"]
+
+    def _p13(family: str, tag: str) -> np.ndarray:
+        b = lgb.Booster(model_file=str(v13_dir / f"model_{family}_{tag}.txt"))
+        v = b.predict(X_v13)
+        if family == "direct":
+            return np.clip(np.expm1(v), 0.0, None)
+        if family == "resid":
+            return np.clip(np.expm1(v + anc_v13), 0.0, None)
+        return np.clip(v, 0.0, None)
+
+    v13_10 = wq["direct_log1p"] * _p13("direct", "q10") + wq["resid_log1p"] * _p13("resid", "q10") + wq["direct_raw"] * _p13("raw", "q10")
+    v13_50 = w50["direct_log1p"] * _p13("direct", "q50") + w50["resid_log1p"] * _p13("resid", "q50") + w50["direct_raw"] * _p13("raw", "q50")
+    v13_90 = wq["direct_log1p"] * _p13("direct", "q90") + wq["resid_log1p"] * _p13("resid", "q90") + wq["direct_raw"] * _p13("raw", "q90")
+    s13 = np.sort(np.vstack([v13_10, v13_50, v13_90]), axis=0)
+    eval_df["_lgb_act_q10"], eval_df["_lgb_act_q50"], eval_df["_lgb_act_q90"] = s13[0], s13[1], s13[2]
 
     horizons = (6, 12, 24, 48)
     # Persistence MAE denominator per horizon
@@ -307,8 +352,9 @@ def main() -> None:
         ("Same hour yesterday", "_pm_yest", None, None),
         ("CAMS forecast", "_cams_t", None, None),
         ("Ridge Regression", "_ridge", None, None),
-        ("LightGBM (raw)", "_lgb_raw_q50", "_lgb_raw_q10", "_lgb_raw_q90"),
-        ("LightGBM (log1p, active)", "_lgb_act_q50", "_lgb_act_q10", "_lgb_act_q90"),
+        ("LightGBM v1.0 (raw)", "_lgb_raw_q50", "_lgb_raw_q10", "_lgb_raw_q90"),
+        ("LightGBM v1.2 (log1p)", "_lgb_v12_q50", "_lgb_v12_q10", "_lgb_v12_q90"),
+        ("LightGBM v1.3 (ensemble, active)", "_lgb_act_q50", "_lgb_act_q10", "_lgb_act_q90"),
     ]
 
     all_metrics: dict[str, dict[int, dict]] = {}
@@ -350,13 +396,13 @@ def main() -> None:
 
     lines.extend([
         "",
-        "## 2. Active Model (`LightGBM log1p`, `2026-12-20`) Across All Horizons",
+        "## 2. Active Model (`LightGBM v1.3.0`, 3-Way Ensemble) Across All Horizons",
         "",
         "| Horizon | N | MAE | RMSE | R² | Bias | Skill | Exact Band | Within 1 Band | Precision | Recall | F1 | ROC-AUC | Verdict Acc | Verdict Macro-F1 | Cov80 | Pinball |",
         "|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ])
     for h in horizons:
-        m = all_metrics["LightGBM (log1p, active)"][h]
+        m = all_metrics["LightGBM v1.3 (ensemble, active)"][h]
         lines.append(
             f"| {h}h | {m['n']:,} | {m['mae']:.2f} | {m['rmse']:.2f} | {m['r2']:.3f} | {m['bias']:+.2f} | "
             f"{m['skill_vs_persist']:+.3f} | {m['exact_cpcb_band_acc']:.3f} | {m['within_1_band_acc']:.3f} | "
@@ -372,14 +418,14 @@ def main() -> None:
     draw_architecture_diagram(PLOTS_DIR / "architecture_diagram.png")
 
     # Plot 1: Model comparison MAE across horizons
-    fig, ax = plt.subplots(figsize=(9.5, 4.8))
+    fig, ax = plt.subplots(figsize=(10.2, 4.9))
     x = np.arange(len(horizons))
-    w = 0.13
-    colors = ["#94a3b8", "#64748b", "#ef4444", "#f59e0b", "#0ea5e9", "#0f4c5c"]
+    w = 0.115
+    colors = ["#94a3b8", "#64748b", "#ef4444", "#f59e0b", "#38bdf8", "#0284c7", "#0f4c5c"]
     for idx, (name, _, _, _) in enumerate(model_specs):
         vals = [all_metrics[name][h]["mae"] for h in horizons]
-        bars = ax.bar(x + (idx - 2.5) * w, vals, width=w, label=name, color=colors[idx])
-        if idx == 5:
+        bars = ax.bar(x + (idx - 3.0) * w, vals, width=w, label=name, color=colors[idx])
+        if idx == 6:
             for b in bars:
                 ax.text(b.get_x() + b.get_width() / 2, b.get_height() + 0.7, f"{b.get_height():.1f}",
                         ha="center", va="bottom", fontsize=7.5, fontweight="bold", color="#0f4c5c")
@@ -389,13 +435,13 @@ def main() -> None:
     ax.set_title("Forecast Error (MAE) by Horizon on Held-Out Winter Test Set (Oct–Dec 2026)", fontweight="bold")
     ax.legend(ncol=3, fontsize=8, frameon=True)
     ax.grid(axis="y", alpha=0.3)
-    ax.set_ylim(0, 80)
+    ax.set_ylim(0, 82)
     fig.tight_layout()
     fig.savefig(PLOTS_DIR / "model_comparison_mae.png", dpi=180)
     plt.close(fig)
 
     # Plot 2: Classification Precision, Recall, F1, ROC-AUC @ 24h
-    fig, ax = plt.subplots(figsize=(9.5, 4.6))
+    fig, ax = plt.subplots(figsize=(10.2, 4.7))
     clf_metrics = [("alert_precision", "Precision"), ("alert_recall", "Recall"), ("alert_f1", "F1-Score"), ("alert_roc_auc", "ROC-AUC")]
     x = np.arange(len(model_specs))
     w = 0.19
@@ -404,7 +450,7 @@ def main() -> None:
         vals = [all_metrics[m[0]][24][k] for m in model_specs]
         ax.bar(x + (idx - 1.5) * w, vals, width=w, label=lbl, color=mcols[idx])
     ax.set_xticks(x)
-    ax.set_xticklabels(["Persist", "Same-hr\nYest", "CAMS", "Ridge", "LightGBM\n(raw)", "LightGBM\n(log1p)"], fontsize=9)
+    ax.set_xticklabels(["Persist", "Same-hr\nYest", "CAMS", "Ridge", "LGBM\nv1.0", "LGBM\nv1.2", "LGBM v1.3\n(active)"], fontsize=8.8)
     ax.set_ylabel("Score (0 to 1) — Higher is Better")
     ax.set_ylim(0.3, 1.0)
     ax.set_title("High-Smog Alert (>120 µg/m³) Classification Metrics @ 24h Horizon", fontweight="bold")
@@ -438,13 +484,15 @@ def main() -> None:
         fig.savefig(PLOTS_DIR / "forecast_vs_actual_sample.png", dpi=180)
         plt.close(fig)
 
-    # Plot 4: Top 15 Feature Importances (active log1p LightGBM q50)
-    b50 = lgb.Booster(model_file="models/2026-12-20/model_q50.txt")
-    imp_cols = json.loads(Path("models/2026-12-20/feature_columns.json").read_text())
+    # Plot 4: Top 15 Feature Importances (active v1.3.0 direct log1p q50)
+    b50 = lgb.Booster(model_file="models/v1.3.0/model_direct_q50.txt")
+    imp_cols = json.loads(Path("models/v1.3.0/feature_columns.json").read_text())
     imp_df = pd.DataFrame({"feature": imp_cols, "gain": b50.feature_importance("gain")})
     imp_df["group"] = imp_df["feature"].apply(feature_group_of)
     top15 = imp_df.sort_values("gain", ascending=False).head(15).iloc[::-1]
     grp_colors = {
+        "v1.3 Same-Hr Anchors": "#0f766e",
+        "v1.3 Physics / Deltas": "#2563eb",
         "PM2.5 History": "#0f4c5c",
         "Target Weather Forecast": "#0284c7",
         "CAMS Forecast": "#d97706",
@@ -454,10 +502,10 @@ def main() -> None:
         "Freshness / Quality": "#0891b2",
         "Time-t Weather / Station": "#64748b",
     }
-    fig, ax = plt.subplots(figsize=(9.5, 5.2))
+    fig, ax = plt.subplots(figsize=(9.8, 5.4))
     ax.barh(top15["feature"], top15["gain"], color=[grp_colors[g] for g in top15["group"]])
-    ax.set_xlabel("Total Split Gain (LightGBM log1p q50)")
-    ax.set_title("Top 15 Most Important Features by Gain (Color-Coded by Feature Group)", fontweight="bold")
+    ax.set_xlabel("Total Split Gain (LightGBM v1.3.0 direct q50)")
+    ax.set_title("Top 15 Most Important Features by Gain (v1.3.0 — Color-Coded by Group)", fontweight="bold")
     handles = [mpatches.Patch(color=c, label=g) for g, c in grp_colors.items() if g in set(top15["group"])]
     ax.legend(handles=handles, loc="lower right", fontsize=8, frameon=True)
     ax.grid(axis="x", alpha=0.3)
@@ -493,10 +541,12 @@ def main() -> None:
     # Plot 6: 2-Panel Calibration (80% coverage) + Verdict Confusion Matrix @ 24h
     fig, axes = plt.subplots(1, 2, figsize=(10.5, 4.4))
     ax = axes[0]
-    cov_raw = [all_metrics["LightGBM (raw)"][h]["coverage_80"] * 100 for h in horizons]
-    cov_act = [all_metrics["LightGBM (log1p, active)"][h]["coverage_80"] * 100 for h in horizons]
-    ax.plot(horizons, cov_raw, marker="o", lw=2, color="#94a3b8", label="LightGBM (raw)")
-    ax.plot(horizons, cov_act, marker="s", lw=2.4, color="#0f4c5c", label="LightGBM (log1p, active)")
+    cov_raw = [all_metrics["LightGBM v1.0 (raw)"][h]["coverage_80"] * 100 for h in horizons]
+    cov_v12 = [all_metrics["LightGBM v1.2 (log1p)"][h]["coverage_80"] * 100 for h in horizons]
+    cov_act = [all_metrics["LightGBM v1.3 (ensemble, active)"][h]["coverage_80"] * 100 for h in horizons]
+    ax.plot(horizons, cov_raw, marker="o", lw=1.8, color="#94a3b8", label="v1.0 (raw)")
+    ax.plot(horizons, cov_v12, marker="^", lw=1.8, color="#0284c7", label="v1.2 (log1p)")
+    ax.plot(horizons, cov_act, marker="s", lw=2.4, color="#0f4c5c", label="v1.3 (ensemble, active)")
     ax.axhline(80, color="#16a34a", ls="--", lw=1.5, label="Ideal target (80%)")
     ax.set_xticks(horizons)
     ax.set_xticklabels([f"{h}h" for h in horizons])

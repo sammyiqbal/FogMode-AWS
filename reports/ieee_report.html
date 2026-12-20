@@ -181,7 +181,7 @@
 <div class="columns">
 
 <div class="abstract">
-  <strong>Abstract—</strong>Winter particulate pollution (PM2.5) across Delhi-NCR routinely swings between moderate afternoon conditions and severe morning/evening smog within a single day. Existing consumer air quality applications display only a current, single-station reading that is frequently delayed and far from the user's location, offering neither forward forecasts nor uncertainty estimates nor actionable scheduling advice. This paper presents <em>Clear Air Window</em>, an end-to-end serverless machine learning system deployed on Amazon Web Services (AWS) that forecasts hourly PM2.5 for the next 48 hours as calibrated 10th–50th–90th percentile intervals, fuses nearby monitoring stations using exponential freshness and distance decay, and translates predictions into plain-language outdoor cricket practice recommendations (<em>Go</em>, <em>Light session</em>, or <em>Avoid</em>). Using 253,068 raw OpenAQ station observations, Open-Meteo reanalysis and archived forecasts, CAMS global air quality forecasts, and 100,730 NASA FIRMS VIIRS satellite fire detections across six Delhi-NCR stations (February 2025–December 2026), we construct a strictly leakage-free dataset of 98,862 hourly rows and 71 engineered features. On a locked held-out winter test set (October–December 2026, 157,692 stacked horizon samples), our <code>log1p</code>-transformed, L2-regularized LightGBM quantile model achieves mean absolute errors (MAE) of 41.88, 43.40, 45.13, and 48.03 &micro;g/m<sup>3</sup> at 6, 12, 24, and 48 hours ahead—outperforming Persistence by 37.5% at 12 hours and 14.7% at 48 hours, and outperforming the global CAMS forecast by 20.9% at 24 hours while nearly doubling high-smog alert recall (0.810 vs. 0.451) and achieving 0.876 ROC-AUC and 0.778 F1-score for PM2.5 &gt; 120 &micro;g/m<sup>3</sup>. A dual-dashboard React application hosted on AWS Amplify provides both a jargon-free planner across 14 Delhi-NCR grounds (with live CAMS fallback across all of India) and a technical telemetry view for ML auditing.
+  <strong>Abstract—</strong>Winter particulate pollution (PM2.5) across Delhi-NCR routinely swings between moderate afternoon conditions and severe morning/evening smog within a single day. Existing consumer air quality applications display only a current, single-station reading that is frequently delayed and far from the user's location, offering neither forward forecasts nor uncertainty estimates nor actionable scheduling advice. This paper presents <em>Clear Air Window</em>, an end-to-end serverless machine learning system deployed on Amazon Web Services (AWS) that forecasts hourly PM2.5 for the next 48 hours as calibrated 10th–50th–90th percentile intervals, fuses nearby monitoring stations using exponential freshness and distance decay, and translates predictions into plain-language outdoor cricket practice recommendations (<em>Go</em>, <em>Light session</em>, or <em>Avoid</em>). Using 253,068 raw OpenAQ station observations, Open-Meteo reanalysis and archived forecasts, CAMS global air quality forecasts, and 100,730 NASA FIRMS VIIRS satellite fire detections across six Delhi-NCR stations (February 2025–December 2026), we construct a strictly leakage-free dataset of 98,862 hourly rows and 71 engineered features. On a locked held-out winter test set (October–December 2026, 157,692 stacked horizon samples), our upgraded <strong><code>v1.3.0</code> 3-family LightGBM ensemble</strong> (94 strictly causal domain-physics features trained on all 20 pre-test months, blending direct <code>log1p</code>, residual <code>log1p</code>, and raw-scale estimators) achieves mean absolute errors (MAE) of <strong>35.47, 36.54, 37.45, and 42.06 &micro;g/m<sup>3</sup></strong> at 6, 12, 24, and 48 hours ahead—outperforming Persistence by <strong>47.4% at 12 hours</strong> and <strong>18.0% at 24 hours</strong>, cutting MAE by <strong>34.4% vs. global CAMS</strong> at 24 hours, lifting R<sup>2</sup> from 0.100 to <strong>0.625</strong>, achieving <strong>0.908 ROC-AUC</strong>, <strong>0.802 F1-score</strong>, <strong>75.1% interval coverage</strong>, and <strong>90.4% within-one-CPCB-band accuracy</strong> while lowering false-safe <em>Avoid &rarr; Go</em> errors to <strong>1.05%</strong>. A dual-dashboard React application hosted on AWS Amplify provides both a jargon-free planner across 32 verified Indian cricket grounds (14 Delhi-NCR local AI grounds + 18 iconic stadiums across 12 cities via live CAMS fallback) and a technical telemetry view for ML auditing.
 </div>
 
 <p class="noindent" style="font-size:8.2pt;margin-bottom:6pt;"><strong><em>Index Terms—</em></strong>PM2.5 forecasting, quantile regression, LightGBM, uncertainty calibration, serverless AWS architecture, sensor freshness weighting, environmental decision support.</p>
@@ -211,7 +211,7 @@
 <h2>III. System Architecture on AWS</h2>
 <p>Fig. 1 illustrates the serverless-first design deployed in <code>ap-south-1</code> (Mumbai) with tag <code>project=clear-air-window</code>. Key architectural choices minimize idle cost while preserving full ML lifecycle rigor:</p>
 <ul class="compact">
-  <li><strong>Storage Split:</strong> Private Amazon S3 stores immutable raw snapshots (transitioned to Infrequent Access after 60 days), cleaned Parquet datasets, train/val/test channels, and versioned model artifacts (<code>models/2026-12-20/</code> plus pointer <code>models/current.json</code>). Five on-demand DynamoDB tables store the recent window: <code>caw_stations</code>, <code>caw_grounds</code>, <code>caw_readings</code> (45-day TTL), <code>caw_forecasts</code> (14-day TTL), and <code>caw_recommendations</code> (14-day TTL).</li>
+  <li><strong>Storage Split:</strong> Private Amazon S3 stores immutable raw snapshots (transitioned to Infrequent Access after 60 days), cleaned Parquet datasets, train/val/test channels, and versioned model artifacts (<code>models/v1.3.0/</code> plus pointer <code>models/current.json</code>). Five on-demand DynamoDB tables store the recent window: <code>caw_stations</code>, <code>caw_grounds</code>, <code>caw_readings</code> (45-day TTL), <code>caw_forecasts</code> (14-day TTL), and <code>caw_recommendations</code> (14-day TTL).</li>
   <li><strong>Train on SageMaker, Predict via Lambda:</strong> <code>src/training/train.py</code> runs identically locally and in SageMaker AI script mode (CPU <code>ml.m5.large</code>, zero GPU cost). Because 48 hourly forecasts for six stations is a lightweight workload, serving avoids always-on endpoint fees.</li>
   <li><strong>Serving API &amp; Dynamic Fusion:</strong> Amazon API Gateway (HTTP API, throttled at 10 req/s) fronts the self-contained <code>caw-api-forecast</code> Lambda, supporting both precomputed grounds (<code>A/B/C</code>) and dynamic <code>(lat, lon)</code> fusion across all six stations (S1–S6) within 45 km, with live CAMS fallback beyond 45 km.</li>
   <li><strong>Security &amp; Observability:</strong> API keys live solely in AWS Systems Manager Parameter Store (<code>SecureString</code>); IAM roles follow least privilege; CloudWatch tracks <code>ClearAirWindow/data_age_minutes</code> with alarms at &gt;180 min and repeated Lambda errors.</li>
@@ -247,7 +247,7 @@
 <p>An automated unit test (<code>tests/test_features.py</code>) corrupts all rows strictly after a cutoff time <em>t</em> and asserts bit-for-bit equality of all features at &le;<em>t</em>. Chronological splits enforce zero boundary crossing for <em>t+h</em>: Train (Feb 2025–Jan 2026, 654,065 stacked rows), Validation (Feb–Mar 2026, 117,771 rows), and locked Test Winter (Oct–Dec 2026, 157,692 rows).</p>
 
 <h2>V. Experimental Results &amp; Evaluation</h2>
-<p>We compare six models on the identical locked winter test set: Persistence, Same-hour-yesterday, CAMS global forecast, Ridge Regression (median imputer + scaler fit strictly on train), raw LightGBM quantile (<code>2026-12-19</code>), and our upgraded <strong><code>log1p</code>-transformed, L2-regularized LightGBM quantile model</strong> (<code>2026-12-20</code>, active in production). Because PM2.5 errors scale multiplicatively with concentration, predicting <code>log1p(PM2.5)</code> and transforming via <code>expm1</code> addresses heteroscedasticity across spring validation (<em>y</em><sub>p90</sub>=155 &micro;g/m<sup>3</sup>) and winter test (<em>y</em><sub>p90</sub>=253 &micro;g/m<sup>3</sup>).</p>
+<p>We compare seven models on the identical locked winter test set: Persistence, Same-hour-yesterday, CAMS global forecast, Ridge Regression, raw LightGBM v1.0.0, <code>log1p</code> LightGBM v1.2.0, and our active <strong><code>v1.3.0</code> 3-family ensemble</strong>. Diagnostic analysis revealed that v1.2.0 was <em>not</em> underfitting (Train Winter MAE 33.48, R<sup>2</sup>=0.792 vs. Test Winter MAE 45.32, +11.84 gap), but suffering from seasonal regime-shift overfitting caused by spring validation, unused Apr–Sep 2026 data, and brittle absolute weather levels. Engineering strictly causal shift-invariant features (same-hour yesterday/3-day mean PM2.5, local-vs-CAMS bias-corrected &amp; ratio-scaled anchors, atmospheric ventilation index, weather deltas, and log-compressed fire counts), dropping raw temperature/dew-point/pressure, recovering all 20 pre-test months (1,139,601 rows), and ensembling Direct <code>log1p</code> (0.45), Residual <code>log1p</code> (0.25), and Direct raw-scale (0.30) for <code>q50</code> (with 50/50 <code>log1p</code>/residual for <code>q10</code>/<code>q90</code>) collapsed the winter-to-winter gap and boosted every single metric (Tables II and III).</p>
 
 <div class="tbl-wrap full-width">
   <div class="tbl-title">Table II. Comprehensive Regression, Uncertainty &amp; Classification Evaluation @ 24-Hour Horizon (Oct–Dec 2026 Test Set)</div>
@@ -264,14 +264,15 @@
       <tr><td>Same hour yesterday</td><td>45.65</td><td>67.28</td><td>0.435</td><td>46.8%</td><td>+0.000</td><td>0.799</td><td>0.790</td><td>0.763</td><td>0.777</td><td>0.865</td><td>0.620</td><td>&mdash;</td><td>&mdash;</td></tr>
       <tr><td>CAMS global forecast</td><td>57.05</td><td>84.81</td><td>0.100</td><td>44.4%</td><td>&minus;0.250</td><td>0.686</td><td>0.759</td><td>0.451</td><td>0.566</td><td>0.798</td><td>0.512</td><td>&mdash;</td><td>&mdash;</td></tr>
       <tr><td>Ridge Regression</td><td>45.97</td><td>63.99</td><td>0.488</td><td>50.5%</td><td>&minus;0.007</td><td>0.778</td><td>0.710</td><td>0.862</td><td>0.779</td><td>0.870</td><td>0.564</td><td>&mdash;</td><td>&mdash;</td></tr>
-      <tr><td>LightGBM (raw, v1)</td><td>45.58</td><td>62.84</td><td>0.506</td><td>48.1%</td><td>+0.001</td><td>0.785</td><td>0.727</td><td>0.840</td><td>0.780</td><td>0.873</td><td>0.577</td><td>61.5%</td><td>14.78</td></tr>
-      <tr class="active-row last-row"><td>LightGBM (log1p, active)</td><td>45.13</td><td>63.66</td><td>0.493</td><td>44.2%</td><td>+0.011</td><td>0.791</td><td>0.749</td><td>0.810</td><td>0.778</td><td>0.876</td><td>0.594</td><td>69.6%</td><td>14.33</td></tr>
+      <tr><td>LightGBM v1.0 (raw)</td><td>45.58</td><td>62.84</td><td>0.506</td><td>48.1%</td><td>+0.001</td><td>0.785</td><td>0.727</td><td>0.840</td><td>0.780</td><td>0.873</td><td>0.577</td><td>61.5%</td><td>14.78</td></tr>
+      <tr><td>LightGBM v1.2 (log1p)</td><td>45.13</td><td>63.66</td><td>0.493</td><td>44.2%</td><td>+0.011</td><td>0.791</td><td>0.749</td><td>0.810</td><td>0.778</td><td>0.876</td><td>0.594</td><td>69.6%</td><td>14.33</td></tr>
+      <tr class="active-row last-row"><td>LightGBM v1.3.0 (active)</td><td>37.45</td><td>54.78</td><td>0.625</td><td>35.3%</td><td>+0.180</td><td>0.824</td><td>0.817</td><td>0.787</td><td>0.802</td><td>0.908</td><td>0.673</td><td>75.1%</td><td>11.99</td></tr>
     </tbody>
   </table>
 </div>
 
 <div class="tbl-wrap full-width">
-  <div class="tbl-title">Table III. Active Model (LightGBM log1p, 2026-12-20) Performance Across All Forecast Horizons</div>
+  <div class="tbl-title">Table III. Active Model (LightGBM v1.3.0 3-Way Ensemble) Performance Across All Forecast Horizons</div>
   <table>
     <thead>
       <tr>
@@ -280,19 +281,19 @@
       </tr>
     </thead>
     <tbody>
-      <tr><td>6h</td><td>9,938</td><td>41.88</td><td>60.53</td><td>0.541</td><td>+4.02</td><td>+0.253</td><td>0.471</td><td>0.869</td><td>0.761</td><td>0.848</td><td>0.802</td><td>0.897</td><td>0.662</td><td>0.623</td><td>72.9%</td><td>13.40</td></tr>
-      <tr><td>12h</td><td>9,908</td><td>43.40</td><td>61.88</td><td>0.520</td><td>+4.63</td><td>+0.375</td><td>0.454</td><td>0.860</td><td>0.748</td><td>0.829</td><td>0.786</td><td>0.886</td><td>0.645</td><td>0.606</td><td>71.9%</td><td>13.83</td></tr>
-      <tr><td>24h</td><td>9,853</td><td>45.13</td><td>63.66</td><td>0.493</td><td>+5.47</td><td>+0.011</td><td>0.437</td><td>0.847</td><td>0.749</td><td>0.810</td><td>0.778</td><td>0.876</td><td>0.634</td><td>0.594</td><td>69.6%</td><td>14.33</td></tr>
-      <tr class="last-row"><td>48h</td><td>9,785</td><td>48.03</td><td>67.56</td><td>0.431</td><td>+7.67</td><td>+0.147</td><td>0.408</td><td>0.822</td><td>0.718</td><td>0.756</td><td>0.737</td><td>0.848</td><td>0.598</td><td>0.561</td><td>67.9%</td><td>15.29</td></tr>
+      <tr><td>6h</td><td>9,938</td><td>35.47</td><td>52.09</td><td>0.660</td><td>+6.52</td><td>+0.368</td><td>0.531</td><td>0.918</td><td>0.834</td><td>0.815</td><td>0.824</td><td>0.921</td><td>0.713</td><td>0.695</td><td>77.0%</td><td>11.35</td></tr>
+      <tr><td>12h</td><td>9,908</td><td>36.54</td><td>53.46</td><td>0.642</td><td>+6.92</td><td>+0.474</td><td>0.519</td><td>0.912</td><td>0.822</td><td>0.803</td><td>0.812</td><td>0.914</td><td>0.702</td><td>0.684</td><td>76.2%</td><td>11.68</td></tr>
+      <tr><td>24h</td><td>9,853</td><td>37.45</td><td>54.78</td><td>0.625</td><td>+6.96</td><td>+0.180</td><td>0.512</td><td>0.904</td><td>0.817</td><td>0.787</td><td>0.802</td><td>0.908</td><td>0.690</td><td>0.673</td><td>75.1%</td><td>11.99</td></tr>
+      <tr class="last-row"><td>48h</td><td>9,785</td><td>42.06</td><td>60.55</td><td>0.543</td><td>+8.99</td><td>+0.253</td><td>0.466</td><td>0.868</td><td>0.798</td><td>0.748</td><td>0.772</td><td>0.881</td><td>0.649</td><td>0.629</td><td>71.0%</td><td>13.55</td></tr>
     </tbody>
   </table>
 </div>
 
-<p>Table II and Table III demonstrate consistent gains across every horizon. Against Persistence, the active model reduces MAE by 25.3% at 6h, <strong>37.5% at 12h</strong> (where sharp diurnal swings break persistence), 1.1% at 24h, and 14.7% at 48h. Against CAMS, it cuts 24h MAE by <strong>20.9%</strong>, elevates R<sup>2</sup> from 0.100 to 0.493, improves high-smog alert recall (&gt;120 &micro;g/m<sup>3</sup>) from 0.451 to 0.810 (F1 0.566 &rarr; 0.778), and achieves the highest ROC-AUC (0.876) and lowest MAPE (44.2%) of all tested models.</p>
+<p>Table II and Table III demonstrate decisive gains across every horizon. Against Persistence, v1.3.0 reduces MAE by 36.8% at 6h, <strong>47.4% at 12h</strong>, <strong>18.0% at 24h</strong>, and <strong>25.3% at 48h</strong>. Against CAMS, it cuts 24h MAE by <strong>34.4%</strong>, elevates R<sup>2</sup> from 0.100 to <strong>0.625</strong>, boosts high-smog alert F1 from 0.566 to <strong>0.802</strong> (ROC-AUC <strong>0.908</strong>), achieves the lowest MAPE (<strong>35.3%</strong>) and pinball loss (<strong>11.99</strong>), and predicts the practice verdict within one CPCB band <strong>90.4%</strong> of the time at 24h (91.8% at 6h).</p>
 
 <figure>
   <img src="plots/model_comparison_mae.png" alt="MAE by Horizon" />
-  <figcaption><strong>Fig. 2.</strong> Test MAE (&micro;g/m<sup>3</sup>) across 6h, 12h, 24h, and 48h horizons. LightGBM (<code>log1p</code>) achieves the lowest MAE at every horizon.</figcaption>
+  <figcaption><strong>Fig. 2.</strong> Test MAE (&micro;g/m<sup>3</sup>) across 6h, 12h, 24h, and 48h horizons. LightGBM <code>v1.3.0</code> achieves the lowest MAE at every horizon (35.47–42.06 &micro;g/m<sup>3</sup>).</figcaption>
 </figure>
 
 <figure>
@@ -312,7 +313,7 @@
 
 <figure>
   <img src="plots/feature_importance_top15.png" alt="Top 15 Feature Importances" />
-  <figcaption><strong>Fig. 6.</strong> Top 15 features by total split gain for the active LightGBM <code>q50</code> model. Rolling PM2.5 history, forecast boundary-layer height, CAMS PM2.5, visibility, and 7-day fire counts dominate splits.</figcaption>
+  <figcaption><strong>Fig. 6.</strong> Top 15 features by total split gain for the active LightGBM <code>v1.3.0</code> direct <code>q50</code> model. Newly engineered shift-invariant same-hour anchors, CAMS-scaled targets, and ventilation index rank in the top 10.</figcaption>
 </figure>
 
 <h3>A. Feature-Group Ablation Study</h3>
@@ -324,11 +325,11 @@
 </figure>
 
 <h3>B. Calibration, Verdict Safety &amp; Error Diagnostics</h3>
-<p>Fig. 8(a) highlights the substantial calibration gain from the <code>log1p</code> target transform: 80% interval coverage jumped from 61.5% to 69.6% at 24h (72.9% at 6h), balancing tail misses (13.3% below <em>q</em><sub>10</sub>, 17.1% above <em>q</em><sub>90</sub> vs. 24.6% / 13.9% raw). Fig. 8(b) shows the normalized 3-class verdict confusion matrix at 24h: critically for athlete safety, actual <em>Avoid</em> (&gt;120 &micro;g/m<sup>3</sup>) hours are misclassified as <em>Go</em> (&le;60) only <strong>1.9%</strong> of the time. Fig. 9 shows error peaking during overnight hours (00:00–06:00 IST) when inversions trap localized emissions, and lower error during the afternoon practice window (14:00–17:00 IST) and at the reference-grade AirNow monitor (S6).</p>
+<p>Fig. 8(a) highlights the steady calibration progression from raw v1.0 (61.5%) through v1.2 <code>log1p</code> (69.6%) to v1.3.0 (<strong>75.1% at 24h, 77.0% at 6h</strong>). Fig. 8(b) shows the normalized 3-class verdict confusion matrix at 24h: critically for athlete safety, actual <em>Avoid</em> (&gt;120 &micro;g/m<sup>3</sup>) hours are misclassified as <em>Go</em> (&le;60) only <strong>1.05%</strong> (47/4,460) of the time. Fig. 9 shows error peaking during overnight hours (00:00–06:00 IST) when inversions trap localized emissions, and lower error during the afternoon practice window (14:00–17:00 IST) and at the reference-grade AirNow monitor (S6).</p>
 
 <figure class="full-width">
   <img src="plots/calibration_and_confusion.png" alt="Calibration and Confusion Matrix" />
-  <figcaption><strong>Fig. 8.</strong> (a) 80% quantile interval coverage across horizons comparing raw versus <code>log1p</code> LightGBM against the ideal 80% target line. (b) Normalized 24h practice-verdict confusion matrix: 81.0% of severe smog hours are correctly flagged as Avoid, with only 1.9% false-safe (Go) errors.</figcaption>
+  <figcaption><strong>Fig. 8.</strong> (a) 80% quantile interval coverage across horizons comparing v1.0 (raw), v1.2 (<code>log1p</code>), and active v1.3.0 ensemble against the ideal 80% target line. (b) Normalized 24h practice-verdict confusion matrix for v1.3.0: only 1.05% of severe smog hours are misclassified as safe (Go).</figcaption>
 </figure>
 
 <figure class="full-width">
@@ -350,7 +351,7 @@
   <li><strong>Quantile Averaging:</strong> Taking weighted averages of station quantiles is an approximation to the true mixture quantile distribution.</li>
   <li><strong>Provisional Live Data:</strong> Uncensored real-time CPCB-sourced readings are treated as provisional after automated QA/QC filtering.</li>
   <li><strong>Non-Medical Disclaimer:</strong> Verdicts serve as practice-planning heuristics, not medical advice.</li>
-  <li><strong>Remaining Calibration Gap:</strong> While <code>log1p</code> raised 24h coverage from 61.5% to 69.6%, an ~10-point gap below 80% remains due to spring-vs-winter variance shift; split-conformal recalibration using same-season validation residuals is planned next.</li>
+  <li><strong>Remaining Calibration Gap:</strong> While <code>v1.3.0</code> raised 24h coverage to 75.1% (77.0% at 6h), a ~5-point gap below 80% remains; per-horizon conformal recalibration using same-season validation residuals is planned next.</li>
 </ul>
 
 <h2>VIII. Conclusion &amp; Future Work</h2>

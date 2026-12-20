@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 
-from src.features.build_features import build_stacked_dataset, compute_base_station_features
+from src.features.build_features import add_v13_features, build_stacked_dataset, compute_base_station_features
 
 
 def _make_synthetic_dataset(n_hours: int = 100):
@@ -91,3 +91,45 @@ def test_train_and_inference_columns_match():
     train_cols = [c for c in train_stacked.columns if c not in drop_meta]
     infer_cols = [c for c in infer_stacked.columns if c not in drop_meta]
     assert train_cols == infer_cols
+
+
+def test_v13_features_no_future_pm25_leakage():
+    df, wf, meta = _make_synthetic_dataset(120)
+    cutoff = pd.Timestamp("2026-01-03T12:00:00Z")
+
+    base_orig = compute_base_station_features(df, stations_meta=meta)
+    st_orig = add_v13_features(
+        build_stacked_dataset(base_orig, wf, horizons=[6, 12, 24, 48], include_target=False),
+        df,
+    )
+
+    # Corrupt ALL pm25 strictly AFTER cutoff
+    df_mut = df.copy()
+    df_mut.loc[df_mut["ts_utc"] > cutoff, "pm25"] = 999.0
+    base_mut = compute_base_station_features(df_mut, stations_meta=meta)
+    st_mut = add_v13_features(
+        build_stacked_dataset(base_mut, wf, horizons=[6, 12, 24, 48], include_target=False),
+        df_mut,
+    )
+
+    o = st_orig[st_orig["ts_utc"] <= cutoff].reset_index(drop=True)
+    m = st_mut[st_mut["ts_utc"] <= cutoff].reset_index(drop=True)
+    meta_cols = {"station_id", "ts_utc", "target_ts_utc"}
+    for col in o.columns:
+        if col in meta_cols:
+            continue
+        np.testing.assert_allclose(
+            o[col].to_numpy(dtype=float),
+            m[col].to_numpy(dtype=float),
+            equal_nan=True,
+            err_msg=f"v1.3 LEAKAGE detected in column: {col}",
+        )
+
+
+def test_v13_train_and_inference_columns_match():
+    df, wf, meta = _make_synthetic_dataset(100)
+    base = compute_base_station_features(df, stations_meta=meta)
+    tr = add_v13_features(build_stacked_dataset(base, wf, horizons=[6, 12, 24, 48], include_target=True), df)
+    inf = add_v13_features(build_stacked_dataset(base, wf, horizons=[6, 12, 24, 48], include_target=False), df)
+    drop_meta = {"target_pm25", "station_id", "ts_utc", "target_ts_utc"}
+    assert [c for c in tr.columns if c not in drop_meta] == [c for c in inf.columns if c not in drop_meta]

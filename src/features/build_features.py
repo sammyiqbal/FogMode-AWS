@@ -306,3 +306,102 @@ def build_stacked_dataset(
 
     out = pd.concat(stacked_parts, ignore_index=True)
     return out
+
+
+def compute_log_anchor(df: pd.DataFrame) -> np.ndarray:
+    """Shift-invariant log1p persistence anchor (same-hour-yesterday -> 24h mean -> now -> 80)."""
+    a = df["pm25_log_same_hr_d1"].to_numpy(dtype=float) if "pm25_log_same_hr_d1" in df.columns else np.full(len(df), np.nan)
+    b = df["pm25_log_roll24"].to_numpy(dtype=float) if "pm25_log_roll24" in df.columns else np.full(len(df), np.nan)
+    c = df["pm25_log_now"].to_numpy(dtype=float) if "pm25_log_now" in df.columns else np.full(len(df), np.nan)
+    return np.where(np.isfinite(a), a, np.where(np.isfinite(b), b, np.where(np.isfinite(c), c, np.log1p(80.0))))
+
+
+def add_v13_features(stacked: pd.DataFrame, ds: pd.DataFrame) -> pd.DataFrame:
+    """Attach strictly causal v1.3.0 domain-physics & shift-invariant features.
+
+    Every observation lookup satisfies ref_ts <= issue ts_utc (zero lookahead leakage).
+    Brittle absolute temperature/dew-point/pressure levels are dropped so the model
+    generalizes across spring/monsoon/winter seasonal regime shifts.
+    """
+    out = stacked.copy()
+    out["ts_utc"] = pd.to_datetime(out["ts_utc"], utc=True)
+    out["target_ts_utc"] = pd.to_datetime(out["target_ts_utc"], utc=True)
+
+    pm_lookup = ds[["station_id", "ts_utc", "pm25"]].copy()
+    pm_lookup["ts_utc"] = pd.to_datetime(pm_lookup["ts_utc"], utc=True)
+    pm_lookup = pm_lookup.drop_duplicates(subset=["station_id", "ts_utc"])
+
+    # CAMS observation/analysis at issue time t & 24h rolling mean (strictly <= t)
+    if "cams_pm25" in ds.columns:
+        cams_base = ds[["station_id", "ts_utc", "cams_pm25"]].copy()
+        cams_base["ts_utc"] = pd.to_datetime(cams_base["ts_utc"], utc=True)
+        cams_base = cams_base.drop_duplicates(subset=["station_id", "ts_utc"]).sort_values(["station_id", "ts_utc"])
+        cams_base["cams_now"] = pd.to_numeric(cams_base["cams_pm25"], errors="coerce")
+        cams_base["cams_roll_mean_24h"] = (
+            cams_base.groupby("station_id")["cams_now"]
+            .transform(lambda s: s.rolling(24, min_periods=1).mean())
+        )
+        out = out.merge(
+            cams_base[["station_id", "ts_utc", "cams_now", "cams_roll_mean_24h"]],
+            on=["station_id", "ts_utc"],
+            how="left",
+        )
+
+    # Exact same-hour-yesterday (and 2d/3d ago) aligned to target_ts_utc, strictly <= ts_utc
+    steps_back = ((out["horizon_h"].to_numpy(dtype=int) - 1) // 24) + 1
+    ref1 = out["target_ts_utc"] - pd.to_timedelta(24 * steps_back, unit="h")
+    ref2 = ref1 - pd.Timedelta(hours=24)
+    ref3 = ref1 - pd.Timedelta(hours=48)
+    sh_vals = []
+    for idx, ref_ts in enumerate([ref1, ref2, ref3], start=1):
+        tmp = pd.DataFrame({"station_id": out["station_id"].to_numpy(), "_ref": ref_ts.to_numpy()})
+        tmp["_ref"] = pd.to_datetime(tmp["_ref"], utc=True)
+        lk = pm_lookup.rename(columns={"ts_utc": "_ref", "pm25": f"_sh_{idx}"})
+        merged = tmp.merge(lk, on=["station_id", "_ref"], how="left")
+        col = merged[f"_sh_{idx}"].to_numpy(dtype=float)
+        out[f"pm25_same_hr_d{idx}"] = col
+        sh_vals.append(col)
+
+    mat = np.vstack(sh_vals)
+    valid = np.isfinite(mat)
+    cnt = valid.sum(axis=0)
+    total = np.where(valid, mat, 0.0).sum(axis=0)
+    out["pm25_same_hr_3d_mean"] = np.where(cnt > 0, total / np.maximum(cnt, 1), np.nan)
+
+    # Shift-invariant local anchors & momentum
+    out["pm25_dev_from_24h"] = out["pm25_now"] - out["pm25_roll_mean_24h"]
+    out["pm25_log_now"] = np.log1p(np.clip(out["pm25_now"], 0, None))
+    out["pm25_log_roll24"] = np.log1p(np.clip(out["pm25_roll_mean_24h"], 0, None))
+    out["pm25_log_same_hr_d1"] = np.log1p(np.clip(out["pm25_same_hr_d1"], 0, None))
+
+    # Local-vs-CAMS bias correction & scaling (strictly causal)
+    if "fc_cams_pm25" in out.columns and "cams_now" in out.columns:
+        out["cams_delta"] = out["fc_cams_pm25"] - out["cams_now"]
+        out["local_minus_cams_now"] = out["pm25_now"] - out["cams_now"]
+        out["cams_bias_24h"] = out["pm25_roll_mean_24h"] - out["cams_roll_mean_24h"]
+        out["cams_bc_target"] = np.clip(out["fc_cams_pm25"] + out["cams_bias_24h"], 0, None)
+        out["cams_ratio_target"] = np.clip(out["fc_cams_pm25"] / (out["cams_roll_mean_24h"] + 5.0), 0.1, 10.0)
+        out["pm25_cams_scaled_target"] = np.clip(out["pm25_roll_mean_24h"] * out["cams_ratio_target"], 0, 999.0)
+
+    # Atmospheric physics: ventilation index & weather deltas (target forecast - time t)
+    if "fc_wind_speed_10m" in out.columns and "fc_boundary_layer_height" in out.columns:
+        vi = np.clip(out["fc_wind_speed_10m"], 0, None) * np.clip(out["fc_boundary_layer_height"], 0, None)
+        out["fc_ventilation_index"] = vi
+        out["fc_log_ventilation"] = np.log1p(vi)
+    for col in ("wind_speed_10m", "temperature_2m", "relative_humidity_2m", "surface_pressure", "cloud_cover"):
+        fc_col = f"fc_{col}"
+        if fc_col in out.columns and col in out.columns:
+            out[f"delta_{col}"] = out[fc_col] - out[col]
+
+    # Compress extreme fire spikes (log1p prevents single-year memorization)
+    for fc in ("fire_count_1d", "fire_frp_1d", "fire_count_3d", "fire_frp_3d", "fire_count_7d", "fire_frp_7d"):
+        if fc in out.columns:
+            out[f"log_{fc}"] = np.log1p(np.clip(out[fc], 0, None))
+
+    # Drop brittle absolute weather levels that overfit warming spring vs cooling winter
+    drop_brittle = [
+        "temperature_2m", "dew_point_2m", "fc_temperature_2m", "fc_dew_point_2m",
+        "surface_pressure", "fc_surface_pressure",
+    ]
+    out = out.drop(columns=[c for c in drop_brittle if c in out.columns])
+    return out

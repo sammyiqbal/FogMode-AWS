@@ -28,23 +28,25 @@ EARTH_RADIUS_KM = 6371.0088
 MODEL_VERSION_MAP = {
     "2026-12-19": "v1.0.0",
     "2026-12-20": "v1.2.0",
+    "v1.3.0": "v1.3.0",
 }
 
 
 def _display_version(raw: str) -> str:
-    return MODEL_VERSION_MAP.get(str(raw), str(raw) if str(raw).startswith("v") else "v1.2.0")
+    return MODEL_VERSION_MAP.get(str(raw), str(raw) if str(raw).startswith("v") else "v1.3.0")
 
 
 MODEL_PROOF = {
     "test_window": "Oct–Dec 2026 (held-out winter, 157,692 stacked rows)",
-    "baseline_note": "LightGBM v1.2.0 (log1p) cuts MAE by 37.5% vs Persistence at 12h and 20.9% vs CAMS at 24h (0.810 vs 0.451 alert recall).",
+    "baseline_note": "LightGBM v1.3.0 (3-way ensemble) cuts MAE by 47.4% vs Persistence at 12h and 34.4% vs CAMS at 24h (R²=0.625, AUC=0.908, Cov80=75.1%).",
     "rows": [
         {"model": "Persistence", "h6": 56.10, "h12": 69.48, "h24": 45.65, "h48": 56.34, "recall24": 0.763, "cov24": None},
         {"model": "Same hour yesterday", "h6": 45.38, "h12": 45.50, "h24": 45.65, "h48": 56.34, "recall24": 0.763, "cov24": None},
         {"model": "CAMS forecast", "h6": 56.77, "h12": 56.89, "h24": 57.05, "h48": 57.31, "recall24": 0.451, "cov24": None},
         {"model": "Ridge Regression", "h6": 43.97, "h12": 45.05, "h24": 45.97, "h48": 48.95, "recall24": 0.862, "cov24": None},
         {"model": "LightGBM v1.0.0 (raw)", "h6": 42.29, "h12": 43.65, "h24": 45.58, "h48": 48.33, "recall24": 0.840, "cov24": 61.5},
-        {"model": "LightGBM v1.2.0 (log1p, active)", "h6": 41.88, "h12": 43.40, "h24": 45.13, "h48": 48.03, "recall24": 0.810, "cov24": 69.6},
+        {"model": "LightGBM v1.2.0 (log1p)", "h6": 41.88, "h12": 43.40, "h24": 45.13, "h48": 48.03, "recall24": 0.810, "cov24": 69.6},
+        {"model": "LightGBM v1.3.0 (ensemble, active)", "h6": 35.47, "h12": 36.54, "h24": 37.45, "h48": 42.06, "recall24": 0.787, "cov24": 75.1},
     ],
 }
 
