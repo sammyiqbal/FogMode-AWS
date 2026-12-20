@@ -3,13 +3,20 @@ import { ABLATION_ROWS } from "./locations";
 
 // Verified full test-set metrics (Oct–Dec 2026 held-out winter, 24h horizon)
 const FULL_CLF_METRICS = [
-  { model: "Persistence", mae: 45.65, rmse: 67.28, r2: 0.435, prec: 0.790, rec: 0.763, f1: 0.777, auc: 0.865, cov: "—" },
-  { model: "Same hour yesterday", mae: 45.65, rmse: 67.28, r2: 0.435, prec: 0.790, rec: 0.763, f1: 0.777, auc: 0.865, cov: "—" },
-  { model: "CAMS global forecast", mae: 57.05, rmse: 84.81, r2: 0.100, prec: 0.759, rec: 0.451, f1: 0.566, auc: 0.798, cov: "—" },
-  { model: "Ridge Regression", mae: 45.97, rmse: 63.99, r2: 0.488, prec: 0.710, rec: 0.862, f1: 0.779, auc: 0.870, cov: "—" },
-  { model: "LightGBM v1.0.0 (raw)", mae: 45.58, rmse: 62.84, r2: 0.506, prec: 0.727, rec: 0.840, f1: 0.780, auc: 0.873, cov: "61.5%" },
-  { model: "LightGBM v1.2.0 (log1p)", mae: 45.13, rmse: 63.66, r2: 0.493, prec: 0.749, rec: 0.810, f1: 0.778, auc: 0.876, cov: "69.6%" },
-  { model: "LightGBM v1.3.0 (ensemble, active)", mae: 37.45, rmse: 54.78, r2: 0.625, prec: 0.817, rec: 0.787, f1: 0.802, auc: 0.908, cov: "75.1%" },
+  { model: "Persistence", mae: 45.65, rmse: 67.28, r2: 0.435, mape: "46.8%", skill: "+0.000", prec: 0.790, rec: 0.763, f1: 0.777, auc: 0.865, cov: "—", pb: "—" },
+  { model: "Same hour yesterday", mae: 45.65, rmse: 67.28, r2: 0.435, mape: "46.8%", skill: "+0.000", prec: 0.790, rec: 0.763, f1: 0.777, auc: 0.865, cov: "—", pb: "—" },
+  { model: "CAMS global forecast", mae: 57.05, rmse: 84.81, r2: 0.100, mape: "44.4%", skill: "−0.250", prec: 0.759, rec: 0.451, f1: 0.566, auc: 0.798, cov: "—", pb: "—" },
+  { model: "Ridge Regression", mae: 45.97, rmse: 63.99, r2: 0.488, mape: "50.5%", skill: "−0.007", prec: 0.710, rec: 0.862, f1: 0.779, auc: 0.870, cov: "—", pb: "—" },
+  { model: "LightGBM v1.0.0 (raw)", mae: 45.58, rmse: 62.84, r2: 0.506, mape: "48.1%", skill: "+0.001", prec: 0.727, rec: 0.840, f1: 0.780, auc: 0.873, cov: "61.5%", pb: "14.78" },
+  { model: "LightGBM v1.2.0 (log1p)", mae: 45.13, rmse: 63.66, r2: 0.493, mape: "44.2%", skill: "+0.011", prec: 0.749, rec: 0.810, f1: 0.778, auc: 0.876, cov: "69.6%", pb: "14.33" },
+  { model: "LightGBM v1.3.0 (ensemble, active)", mae: 37.45, rmse: 54.78, r2: 0.625, mape: "35.3%", skill: "+0.180", prec: 0.817, rec: 0.787, f1: 0.802, auc: 0.908, cov: "75.1%", pb: "11.99" },
+];
+
+const V13_HORIZONS = [
+  { h: "6h", n: "9,938", mae: 35.47, rmse: 52.09, r2: 0.660, skill: "+0.368", f1: 0.824, auc: 0.921, within1: "91.8%", cov: "77.0%", pb: "11.35" },
+  { h: "12h", n: "9,908", mae: 36.54, rmse: 53.46, r2: 0.642, skill: "+0.474", f1: 0.812, auc: 0.914, within1: "91.2%", cov: "76.2%", pb: "11.68" },
+  { h: "24h", n: "9,853", mae: 37.45, rmse: 54.78, r2: 0.625, skill: "+0.180", f1: 0.802, auc: 0.908, within1: "90.4%", cov: "75.1%", pb: "11.99" },
+  { h: "48h", n: "9,785", mae: 42.06, rmse: 60.55, r2: 0.543, skill: "+0.253", f1: 0.772, auc: 0.881, within1: "86.8%", cov: "71.0%", pb: "13.55" },
 ];
 
 function fmtTimeIST(iso) {
@@ -179,7 +186,7 @@ export default function TechDashboard({ data, selectedGround, nearbyGrounds, nea
             <p className="section-sub">
               {isGlobal
                 ? "CAMS global forecast (~45 km grid). Band is an illustrative ±20% guide around CAMS point value."
-                : <>LightGBM quantile models (<code>alpha ∈ &#123;0.1, 0.5, 0.9&#125;</code>, <code>log1p</code> transform, non-crossing sorted) fused across nearest 2 of S1–S6.</>}
+                : <>LightGBM <code>v1.3.0</code> 3-family ensemble (Direct <code>log1p</code> + Residual <code>log1p</code> + Direct raw, 94 causal features, non-crossing sorted) fused across nearest 2 of S1–S6.</>}
             </p>
             <QuantileRangeChart hourly={data.hourly} bestSlot={best} />
           </section>
@@ -259,11 +266,16 @@ export default function TechDashboard({ data, selectedGround, nearbyGrounds, nea
       <div style={{ display: "grid", gap: 14 }}>
         <section className="card">
           <h2 className="section-title">Full Evaluation Metrics @ 24h (Oct–Dec 2026 Test)</h2>
-          <p className="section-sub">High-smog alert threshold: <strong>PM2.5 &gt; 120 µg/m³</strong>.</p>
+          <p className="section-sub">
+            High-smog alert threshold: <strong>PM2.5 &gt; 120 µg/m³</strong> · Active: <code>v1.3.0</code> (94 features, 20m pre-test) ·{" "}
+            <a href="https://github.com/sammyiqbal/FogMode-AWS/blob/main/reports/full_metrics.md" target="_blank" rel="noreferrer" style={{ color: "#0f4c5c", fontWeight: 600 }}>
+              Full report on GitHub ↗
+            </a>
+          </p>
           <div className="table-wrap">
             <table className="proof-table">
               <thead>
-                <tr><th>Model</th><th>MAE</th><th>RMSE</th><th>R²</th><th>Prec</th><th>Rec</th><th>F1</th><th>AUC</th><th>Cov80</th></tr>
+                <tr><th>Model</th><th>MAE</th><th>RMSE</th><th>R²</th><th>MAPE</th><th>Skill</th><th>Prec</th><th>Rec</th><th>F1</th><th>AUC</th><th>Cov80</th><th>Pinball</th></tr>
               </thead>
               <tbody>
                 {FULL_CLF_METRICS.map((r) => (
@@ -272,11 +284,46 @@ export default function TechDashboard({ data, selectedGround, nearbyGrounds, nea
                     <td>{r.mae.toFixed(2)}</td>
                     <td>{r.rmse.toFixed(2)}</td>
                     <td>{r.r2.toFixed(3)}</td>
+                    <td>{r.mape}</td>
+                    <td>{r.skill}</td>
                     <td>{r.prec.toFixed(3)}</td>
                     <td>{r.rec.toFixed(3)}</td>
                     <td>{r.f1.toFixed(3)}</td>
                     <td>{r.auc.toFixed(3)}</td>
                     <td>{r.cov}</td>
+                    <td>{r.pb}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p style={{ fontSize: "0.76rem", color: "#64748b", marginBottom: 0, marginTop: 8 }}>
+            *Safety check @ 24h: only <strong>1.05%</strong> (47 / 4,460) of actual Avoid (&gt;120) hours misclassified as Go (≤60). Verdict Macro-F1 = <strong>0.673</strong>.
+          </p>
+        </section>
+
+        <section className="card">
+          <h2 className="section-title">Active Model (<code>v1.3.0</code>) Across Forecast Horizons</h2>
+          <p className="section-sub">Locked held-out winter test (Oct–Dec 2026). Beats Persistence at every horizon (up to <strong>−47.4% MAE</strong> at 12h).</p>
+          <div className="table-wrap">
+            <table className="proof-table">
+              <thead>
+                <tr><th>Horizon</th><th>N</th><th>MAE</th><th>RMSE</th><th>R²</th><th>Skill</th><th>F1 (&gt;120)</th><th>AUC</th><th>±1 Band</th><th>Cov80</th><th>Pinball</th></tr>
+              </thead>
+              <tbody>
+                {V13_HORIZONS.map((r) => (
+                  <tr key={r.h} className={r.h === "24h" ? "highlight" : ""}>
+                    <td>{r.h}</td>
+                    <td>{r.n}</td>
+                    <td>{r.mae.toFixed(2)}</td>
+                    <td>{r.rmse.toFixed(2)}</td>
+                    <td>{r.r2.toFixed(3)}</td>
+                    <td>{r.skill}</td>
+                    <td>{r.f1.toFixed(3)}</td>
+                    <td>{r.auc.toFixed(3)}</td>
+                    <td>{r.within1}</td>
+                    <td>{r.cov}</td>
+                    <td>{r.pb}</td>
                   </tr>
                 ))}
               </tbody>
@@ -285,8 +332,8 @@ export default function TechDashboard({ data, selectedGround, nearbyGrounds, nea
         </section>
 
         <section className="card">
-          <h2 className="section-title">Feature-Group Ablation (@ 24h Horizon)</h2>
-          <p className="section-sub">Positive Δ MAE means removing that feature group hurt accuracy.</p>
+          <h2 className="section-title">Feature-Group Ablation Study (v1.0.0 Baseline @ 24h)</h2>
+          <p className="section-sub">Positive Δ MAE means removing that feature group hurt accuracy. Dropping raw temp/dew-point/pressure motivated <code>v1.3.0</code>.</p>
           <div className="table-wrap">
             <table className="proof-table">
               <thead>
