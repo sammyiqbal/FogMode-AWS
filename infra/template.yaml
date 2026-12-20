@@ -147,6 +147,7 @@ Resources:
                   - !GetAtt GroundsTable.Arn
                   - !GetAtt RecommendationsTable.Arn
                   - !GetAtt ForecastsTable.Arn
+                  - !GetAtt ReadingsTable.Arn
               - Effect: Allow
                 Action:
                   - logs:CreateLogGroup

@@ -1,12 +1,17 @@
 """AWS Lambda handler: GET /forecast, GET /stations, GET /health (API Gateway HTTP API).
 
-Dynamically recomputes the best practice window when `hours` (1, 2, 3) or
-`day` (today, tomorrow) changes — self-contained (stdlib + boto3 only).
+Supports BOTH:
+1. Dynamic any-location fusion: GET /forecast?lat=<LAT>&lon=<LON>&name=<NAME>&hours=1|2|3&day=today|tomorrow
+   Finds the nearest 2 trained stations from all 6 stations in caw_stations (S1-S6),
+   reads live forecasts (caw_forecasts) & reading ages (caw_readings), fuses using
+   w_i = exp(-age_h / 3) * exp(-dist_km / 10), and dynamically scores 05:00-19:00 IST slots.
+2. Precomputed ground lookup: GET /forecast?ground=A|B|C&hours=1|2|3&day=today|tomorrow
 """
 
 from __future__ import annotations
 
 import json
+import math
 import os
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -16,8 +21,8 @@ import boto3
 from boto3.dynamodb.conditions import Key
 
 IST = timezone(timedelta(hours=5, minutes=30))
+EARTH_RADIUS_KM = 6371.0088
 
-# Verified honest test-set summary (Oct-Dec 2026 locked winter test set)
 MODEL_PROOF = {
     "test_window": "Oct–Dec 2026 (held-out winter, 157,692 stacked rows)",
     "baseline_note": "LightGBM (log1p) cuts MAE by 37.5% vs Persistence at 12h and 20.9% vs CAMS at 24h (0.810 vs 0.451 alert recall).",
@@ -54,6 +59,19 @@ def _response(status: int, body: dict[str, Any], cors_origin: str = "*") -> dict
         },
         "body": json.dumps(body),
     }
+
+
+def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = math.radians(lat2 - lat1), math.radians(lon2 - lon1)
+    a = math.sin(dp / 2.0) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2.0) ** 2
+    return EARTH_RADIUS_KM * 2.0 * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a)))
+
+
+def _station_weight(age_hours: float, dist_km: float, tau: float = 3.0, lam: float = 10.0) -> float:
+    if not (math.isfinite(age_hours) and math.isfinite(dist_km)):
+        return 0.0
+    return math.exp(-max(0.0, age_hours) / tau) * math.exp(-max(0.0, dist_km) / lam)
 
 
 def _verdict(avg_q50: float, peak_q90: float) -> tuple[str, str]:
@@ -136,6 +154,151 @@ def _score_slots(
     return best, others, all_avoid
 
 
+def _fuse_for_coords(
+    lat: float,
+    lon: float,
+    name: str,
+    hours: int,
+    day: str,
+    stations_all: list[dict[str, Any]],
+    ddb: Any,
+) -> dict[str, Any] | None:
+    """Dynamically fuse the nearest 2 trained stations from all 6 stations for ANY (lat, lon)."""
+    fc_table = ddb.Table(os.environ.get("FORECASTS_TABLE", "caw_forecasts"))
+    rd_table = ddb.Table(os.environ.get("READINGS_TABLE", "caw_readings"))
+    now_utc = datetime.now(timezone.utc)
+
+    ranked_st = sorted(
+        [
+            {**s, "distance_km": _haversine_km(lat, lon, float(s["lat"]), float(s["lon"]))}
+            for s in stations_all
+            if s.get("lat") is not None and s.get("lon") is not None
+        ],
+        key=lambda x: x["distance_km"],
+    )
+    nearest_2 = ranked_st[:2]
+    if not nearest_2:
+        return None
+
+    # Fetch live 48h forecasts & latest reading age for each of the nearest 2 stations
+    fc_by_sid: dict[str, dict[str, dict[str, Any]]] = {}
+    age_by_sid: dict[str, float] = {}
+    issued_at = ""
+    model_version = "2026-12-20"
+    all_ts_utc: set[str] = set()
+
+    for s in nearest_2:
+        sid = s["station_id"]
+        fc_resp = fc_table.query(
+            KeyConditionExpression=Key("station_id").eq(sid),
+            ScanIndexForward=False,
+            Limit=65,
+        )
+        rows = _decimal_to_native(fc_resp.get("Items", []))
+        # Keep only the latest issued_at batch for clean 48h horizon
+        if rows:
+            latest_issue = max(str(r.get("issued_at", "")) for r in rows)
+            issued_at = max(issued_at, latest_issue)
+            model_version = str(rows[0].get("model_version", model_version))
+            latest_rows = [r for r in rows if str(r.get("issued_at", "")) == latest_issue]
+            fc_by_sid[sid] = {str(r["target_ts_utc"]): r for r in latest_rows}
+            all_ts_utc.update(fc_by_sid[sid].keys())
+        else:
+            fc_by_sid[sid] = {}
+
+        rd_resp = rd_table.query(
+            KeyConditionExpression=Key("station_id").eq(sid),
+            ScanIndexForward=False,
+            Limit=1,
+        )
+        rd_items = _decimal_to_native(rd_resp.get("Items", []))
+        if rd_items and rd_items[0].get("ts_utc"):
+            rd_ts = datetime.fromisoformat(str(rd_items[0]["ts_utc"]).replace("Z", "+00:00"))
+            age_by_sid[sid] = max(0.0, (now_utc - rd_ts).total_seconds() / 3600.0)
+        else:
+            age_by_sid[sid] = 999.0
+
+    # Fuse quantiles across nearest 2 stations
+    weights_by_sid: dict[str, float] = {}
+    for s in nearest_2:
+        sid = s["station_id"]
+        weights_by_sid[sid] = _station_weight(age_by_sid[sid], float(s["distance_km"]))
+
+    conf = min(1.0, sum(weights_by_sid.values()))
+    all_stale = all(age_by_sid.get(s["station_id"], 999.0) > 6.0 for s in nearest_2)
+
+    hourly_ist: list[dict[str, Any]] = []
+    for ts_str in sorted(all_ts_utc):
+        w_sum = 0.0
+        q10_s = q50_s = q90_s = 0.0
+        for s in nearest_2:
+            sid = s["station_id"]
+            row = fc_by_sid.get(sid, {}).get(ts_str)
+            if not row:
+                continue
+            w = weights_by_sid[sid]
+            # Even if all stations are stale, fall back to distance-weighted display
+            if w <= 0.0:
+                w = math.exp(-float(s["distance_km"]) / 10.0)
+            q10_s += w * float(row["q10"])
+            q50_s += w * float(row["q50"])
+            q90_s += w * float(row["q90"])
+            w_sum += w
+        if w_sum <= 0.0:
+            continue
+        vals = sorted([max(0.0, q10_s / w_sum), max(0.0, q50_s / w_sum), max(0.0, q90_s / w_sum)])
+        ts_ist = datetime.fromisoformat(ts_str.replace("Z", "+00:00")).astimezone(IST).isoformat()
+        hourly_ist.append(
+            {"ts": ts_ist, "q10": round(vals[0], 1), "q50": round(vals[1], 1), "q90": round(vals[2], 1)}
+        )
+
+    station_details = []
+    for s in nearest_2:
+        sid = s["station_id"]
+        age_h = age_by_sid[sid]
+        station_details.append(
+            {
+                "station_id": sid,
+                "name": s.get("name", sid),
+                "distance_km": round(float(s["distance_km"]), 2),
+                "age_minutes": None if age_h >= 900 else int(round(age_h * 60)),
+                "weight": round(float(weights_by_sid[sid]), 3),
+                "stale": age_h > 6.0,
+            }
+        )
+    station_details.sort(key=lambda x: x["weight"], reverse=True)
+
+    avail_dates = sorted({datetime.fromisoformat(r["ts"]).astimezone(IST).date() for r in hourly_ist})
+    now_ist_date = datetime.now(IST).date()
+    today_date = now_ist_date if now_ist_date in avail_dates else (avail_dates[0] if avail_dates else None)
+    tomorrow_date = (today_date + timedelta(days=1)) if today_date else None
+    target_date = tomorrow_date if (day == "tomorrow" and tomorrow_date in avail_dates) else today_date
+
+    best, others, all_avoid = _score_slots(hourly_ist, hours, target_date, conf, station_details)
+    if best is None:
+        best, others, all_avoid = _score_slots(hourly_ist, hours, None, conf, station_details)
+
+    return {
+        "ground_id": "CUSTOM",
+        "ground_name": name,
+        "lat": lat,
+        "lon": lon,
+        "issued_at": issued_at or now_utc.isoformat(),
+        "model_version": model_version,
+        "source": "cams_fallback" if all_stale else "lightgbm",
+        "stale": all_stale,
+        "best_slot": best,
+        "other_slots": others,
+        "all_avoid": all_avoid,
+        "hourly": hourly_ist,
+        "stations": station_details,
+        "requested_hours": hours,
+        "requested_day": day,
+        "baseline_note": MODEL_PROOF["baseline_note"],
+        "model_proof": MODEL_PROOF,
+    }
+
+
 def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     region = os.environ.get("AWS_REGION", "ap-south-1")
     cors_origin = os.environ.get("CORS_ORIGIN", "*")
@@ -155,7 +318,6 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         return _response(200, {"stations": stations_all}, cors_origin)
 
     if path.endswith("/forecast"):
-        ground_id = str(params.get("ground", "A")).upper()
         try:
             hours = int(params.get("hours", 2))
             if hours not in (1, 2, 3):
@@ -164,6 +326,21 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             hours = 2
         day = str(params.get("day", "today")).lower()
 
+        # Mode 1: Dynamic lat/lon fusion for ANY ground in Delhi-NCR
+        if params.get("lat") is not None and params.get("lon") is not None:
+            try:
+                lat = float(params["lat"])
+                lon = float(params["lon"])
+            except ValueError:
+                return _response(400, {"error": "Invalid lat/lon coordinates"}, cors_origin)
+            name = str(params.get("name", f"Custom Ground ({lat:.3f}, {lon:.3f})"))
+            dyn = _fuse_for_coords(lat, lon, name, hours, day, stations_all, ddb)
+            if not dyn:
+                return _response(404, {"error": "No station forecasts available"}, cors_origin)
+            return _response(200, dyn, cors_origin)
+
+        # Mode 2: Precomputed flagship grounds A, B, C
+        ground_id = str(params.get("ground", "A")).upper()
         rec_table = ddb.Table(os.environ.get("RECOMMENDATIONS_TABLE", "caw_recommendations"))
 
         def _latest_rec(gid: str) -> dict[str, Any] | None:
@@ -179,11 +356,9 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         if not rec:
             return _response(404, {"error": f"No recommendations available yet for ground {ground_id}"}, cors_origin)
 
-        # Pick target IST date from the forecast window (first available day vs next day)
         hourly = rec.get("hourly", [])
         avail_dates = sorted({datetime.fromisoformat(r["ts"]).astimezone(IST).date() for r in hourly})
         now_ist_date = datetime.now(IST).date()
-        # Use today if it has valid daylight slots, otherwise earliest available date
         today_date = now_ist_date if now_ist_date in avail_dates else (avail_dates[0] if avail_dates else None)
         tomorrow_date = (today_date + timedelta(days=1)) if today_date else None
         if day == "tomorrow" and tomorrow_date in avail_dates:
@@ -199,11 +374,9 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
 
         conf = float((rec.get("best_slot") or {}).get("confidence", 0.0))
         best, others, all_avoid = _score_slots(hourly, hours, target_date, conf, stations_list)
-        # Fallback to full 48h window if requested day has no contiguous practice slots left
         if best is None:
             best, others, all_avoid = _score_slots(hourly, hours, None, conf, stations_list)
 
-        # Build side-by-side comparison across all 3 grounds for the same hours/day
         other_grounds = []
         for og in ("A", "B", "C"):
             og_rec = rec if og == ground_id else _latest_rec(og)

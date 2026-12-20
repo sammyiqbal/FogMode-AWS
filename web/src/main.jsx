@@ -3,7 +3,8 @@ import { createRoot } from "react-dom/client";
 import "./styles.css";
 import {
   NCR_LOCATIONS,
-  recommendGroundForLocation,
+  PRACTICE_GROUNDS,
+  findNearbyGrounds,
 } from "./locations";
 import SimpleDashboard from "./SimpleDashboard";
 import TechDashboard from "./TechDashboard";
@@ -18,18 +19,18 @@ function App() {
   const [locId, setLocId] = useState(() => localStorage.getItem("caw_loc") || "sonipat");
   const [customCoords, setCustomCoords] = useState(null);
   const [gpsStatus, setGpsStatus] = useState("");
-  const [ground, setGround] = useState(() => localStorage.getItem("caw_ground") || "A");
-  const [manualGround, setManualGround] = useState(false);
+  const [selectedGroundId, setSelectedGroundId] = useState(() => localStorage.getItem("caw_gid") || "sonipat_campus");
   const [hours, setHours] = useState(() => Number(localStorage.getItem("caw_hours") || 2));
   const [day, setDay] = useState(() => localStorage.getItem("caw_day") || "today");
   const [data, setData] = useState(null);
+  const [nearbySummaries, setNearbySummaries] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
   useEffect(() => { localStorage.setItem("caw_view", view); }, [view]);
   useEffect(() => { localStorage.setItem("caw_lang", lang); }, [lang]);
   useEffect(() => { localStorage.setItem("caw_loc", locId); }, [locId]);
-  useEffect(() => { localStorage.setItem("caw_ground", ground); }, [ground]);
+  useEffect(() => { localStorage.setItem("caw_gid", selectedGroundId); }, [selectedGroundId]);
   useEffect(() => { localStorage.setItem("caw_hours", String(hours)); }, [hours]);
   useEffect(() => { localStorage.setItem("caw_day", day); }, [day]);
 
@@ -40,13 +41,49 @@ function App() {
     return NCR_LOCATIONS.find((l) => l.id === locId) || NCR_LOCATIONS[0];
   }, [locId, customCoords]);
 
-  const load = async (g = ground) => {
+  // Nearest 4 real cricket grounds to the user's chosen location / GPS pin
+  const nearbyGrounds = useMemo(
+    () => findNearbyGrounds(activeLocation.lat, activeLocation.lon, 4),
+    [activeLocation]
+  );
+
+  const selectedGround = useMemo(() => {
+    const inNearby = nearbyGrounds.find((g) => g.id === selectedGroundId);
+    if (inNearby) return inNearby;
+    const any = PRACTICE_GROUNDS.find((g) => g.id === selectedGroundId);
+    if (any) return { ...any, distanceKm: nearbyGrounds[0]?.distanceKm };
+    return nearbyGrounds[0];
+  }, [nearbyGrounds, selectedGroundId]);
+
+  // Fetch main dynamic forecast for the selected ground's exact (lat, lon)
+  const loadSelected = async (g = selectedGround) => {
+    if (!g) return;
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`${API_URL}/forecast?ground=${encodeURIComponent(g)}&hours=${hours}&day=${day}`);
+      const qs = new URLSearchParams({
+        lat: String(g.lat),
+        lon: String(g.lon),
+        name: g.name,
+        hours: String(hours),
+        day,
+      });
+      const res = await fetch(`${API_URL}/forecast?${qs.toString()}`);
       if (!res.ok) throw new Error(`API returned HTTP ${res.status}`);
-      setData(await res.json());
+      const json = await res.json();
+      setData(json);
+      if (json.best_slot) {
+        setNearbySummaries((prev) => ({
+          ...prev,
+          [g.id]: {
+            verdict: json.best_slot.verdict,
+            q10: json.best_slot.pm25.q10,
+            q50: json.best_slot.pm25.q50,
+            q90: json.best_slot.pm25.q90,
+            confidence: json.best_slot.confidence,
+          },
+        }));
+      }
     } catch (e) {
       setError(e.message || "Could not load forecast.");
     } finally {
@@ -54,23 +91,57 @@ function App() {
     }
   };
 
-  useEffect(() => { load(ground); }, [ground, hours, day]);
+  useEffect(() => {
+    loadSelected(selectedGround);
+  }, [selectedGround.id, hours, day]);
 
-  // Compute recommended ground whenever user's location or live other_grounds changes
-  const recommendation = useMemo(
-    () => recommendGroundForLocation(activeLocation.lat, activeLocation.lon, data?.other_grounds || []),
-    [activeLocation, data?.other_grounds]
-  );
+  // Load summary verdicts for all 4 nearby grounds in parallel so user can compare cleanly
+  useEffect(() => {
+    let cancelled = false;
+    const fetchAll = async () => {
+      const updates = {};
+      await Promise.all(
+        nearbyGrounds.map(async (g) => {
+          try {
+            const qs = new URLSearchParams({
+              lat: String(g.lat),
+              lon: String(g.lon),
+              name: g.name,
+              hours: String(hours),
+              day,
+            });
+            const r = await fetch(`${API_URL}/forecast?${qs.toString()}`);
+            if (!r.ok) return;
+            const j = await r.json();
+            if (j.best_slot) {
+              updates[g.id] = {
+                verdict: j.best_slot.verdict,
+                q10: j.best_slot.pm25.q10,
+                q50: j.best_slot.pm25.q50,
+                q90: j.best_slot.pm25.q90,
+                confidence: j.best_slot.confidence,
+              };
+            }
+          } catch {
+            // keep individual card gracefully unloaded on transient error
+          }
+        })
+      );
+      if (!cancelled && Object.keys(updates).length) {
+        setNearbySummaries((prev) => ({ ...prev, ...updates }));
+      }
+    };
+    fetchAll();
+    return () => { cancelled = true; };
+  }, [nearbyGrounds.map((g) => g.id).join(","), hours, day]);
 
-  // When user actively changes location (not clicking a specific ground), auto-switch to recommended ground
   const handleLocationChange = (newLocId) => {
-    setManualGround(false);
     setGpsStatus("");
     setLocId(newLocId);
     const chosen = NCR_LOCATIONS.find((l) => l.id === newLocId);
     if (chosen) {
-      const rec = recommendGroundForLocation(chosen.lat, chosen.lon, data?.other_grounds || []);
-      setGround(rec.recommendedId);
+      const nearest = findNearbyGrounds(chosen.lat, chosen.lon, 1)[0];
+      if (nearest) setSelectedGroundId(nearest.id);
     }
   };
 
@@ -79,25 +150,19 @@ function App() {
       setGpsStatus("GPS not supported in this browser.");
       return;
     }
-    setGpsStatus("Locating...");
+    setGpsStatus("Finding nearest cricket grounds...");
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const coords = { lat: pos.coords.latitude, lon: pos.coords.longitude };
         setCustomCoords(coords);
         setLocId("gps");
-        setManualGround(false);
-        const rec = recommendGroundForLocation(coords.lat, coords.lon, data?.other_grounds || []);
-        setGround(rec.recommendedId);
-        setGpsStatus("Using your location");
+        const nearest = findNearbyGrounds(coords.lat, coords.lon, 1)[0];
+        if (nearest) setSelectedGroundId(nearest.id);
+        setGpsStatus("Showing grounds nearest to your GPS location");
       },
       () => setGpsStatus("Location access denied — pick an area from the list."),
       { timeout: 8000 }
     );
-  };
-
-  const handleSelectGround = (gid) => {
-    setManualGround(true);
-    setGround(gid);
   };
 
   const ageMin = data?.issued_at
@@ -128,7 +193,6 @@ function App() {
         </button>
       </header>
 
-      {/* 2-Dashboard Switcher */}
       <nav className="view-tabs" aria-label="Dashboard mode">
         <button className={view === "simple" ? "active" : ""} onClick={() => setView("simple")}>
           {lang === "hi" ? "आसान दृश्य (Simple)" : "Simple View"}
@@ -138,11 +202,10 @@ function App() {
         </button>
       </nav>
 
-      {/* Smart Location Picker + Practice Controls */}
       <section className="card controls">
         <div>
           <label htmlFor="location-select">
-            {lang === "hi" ? "आप कहाँ से खेल रहे हैं? (इलाका चुनें)" : "Where are you playing? (Choose your area)"}
+            {lang === "hi" ? "1. आपका इलाका चुनें (पास के मैदान मिलेंगे)" : "1. Where are you? (Finds nearest cricket grounds)"}
           </label>
           <div className="loc-row">
             <select id="location-select" value={locId} onChange={(e) => handleLocationChange(e.target.value)}>
@@ -160,19 +223,33 @@ function App() {
           {gpsStatus && <div style={{ fontSize: "0.76rem", color: "#475569", marginTop: 4 }}>{gpsStatus}</div>}
         </div>
 
-        <div className={`suggest-box ${activeLocation.outsideCore ? "warn" : ""}`}>
-          {activeLocation.outsideCore ? (
-            <>
-              <strong>Heads up:</strong> {activeLocation.label} is outside our 6-station Delhi-NCR training zone. Showing the best nearby ground option —{" "}
-              {recommendation.reason}
-            </>
-          ) : (
-            <>
-              <strong>{lang === "hi" ? "स्मार्ट सुझाव:" : "Suggested ground:"}</strong> {recommendation.reason}
-              {manualGround && recommendation.recommendedId !== ground && " (You switched manually.)"}
-            </>
-          )}
+        <div>
+          <label htmlFor="ground-select">
+            {lang === "hi" ? "2. मैदान चुनें (14 दिल्ली-NCR मैदान)" : "2. Pick a cricket ground (14 Delhi-NCR venues)"}
+          </label>
+          <select id="ground-select" value={selectedGround.id} onChange={(e) => setSelectedGroundId(e.target.value)}>
+            <optgroup label={`Nearest to ${activeLocation.label}`}>
+              {nearbyGrounds.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name} ({g.distanceKm.toFixed(1)} km away)
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="All other Delhi-NCR grounds">
+              {PRACTICE_GROUNDS.filter((g) => !nearbyGrounds.some((n) => n.id === g.id)).map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name} — {g.area}
+                </option>
+              ))}
+            </optgroup>
+          </select>
         </div>
+
+        {(activeLocation.outsideCore || selectedGround.outsideCore) && (
+          <div className="suggest-box warn">
+            <strong>Heads up:</strong> This venue is outside our 6-station core training zone (Sonipat–North/Central Delhi). Forecast fuses the 2 closest sensors — check the lower trust badge.
+          </div>
+        )}
 
         <div className="row-2">
           <div>
@@ -202,14 +279,14 @@ function App() {
       {isStale && (
         <div className="banner">
           {lang === "hi"
-            ? "रीडिंग 6 घंटे से पुरानी है — CAMS मॉडल पूर्वानुमान दिखाया जा रहा है।"
-            : "Sensor readings are over 6 hours old — showing labelled CAMS model fallback."}
+            ? "रीडिंग 6 घंटे से पुरानी है — सेंसर डेटा पुराना है, सावधानी से उपयोग करें।"
+            : "Sensor readings are over 6 hours old — using the latest available model forecast with low trust."}
         </div>
       )}
       {error && (
         <div className="banner error">
           <span>{error}</span>
-          <button onClick={() => load(ground)}>{lang === "hi" ? "पुनः प्रयास" : "Retry"}</button>
+          <button onClick={() => loadSelected(selectedGround)}>{lang === "hi" ? "पुनः प्रयास" : "Retry"}</button>
         </div>
       )}
 
@@ -224,18 +301,25 @@ function App() {
         <SimpleDashboard
           data={data}
           lang={lang}
-          ground={ground}
-          setGround={handleSelectGround}
+          selectedGround={selectedGround}
+          nearbyGrounds={nearbyGrounds}
+          onSelectGround={(g) => setSelectedGroundId(g.id)}
+          nearbySummaries={nearbySummaries}
           hours={hours}
           day={day}
-          recommendation={recommendation}
           onOpenTech={() => {
             setView("tech");
             window.scrollTo({ top: 0, behavior: "smooth" });
           }}
         />
       ) : (
-        <TechDashboard data={data} ground={ground} setGround={handleSelectGround} />
+        <TechDashboard
+          data={data}
+          selectedGround={selectedGround}
+          nearbyGrounds={nearbyGrounds}
+          nearbySummaries={nearbySummaries}
+          onSelectGround={(g) => setSelectedGroundId(g.id)}
+        />
       )}
 
       <footer className="footer">

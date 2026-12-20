@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from "react";
 import {
-  GROUNDS_META,
   friendlyTrust,
   friendlyVerdict,
   plainAirBand,
@@ -34,7 +33,6 @@ function barColor(pm25) {
 
 function SimpleHourlyChart({ hourly, bestSlot, lang }) {
   const [selected, setSelected] = useState(null);
-  // Show every 2nd hour for clean, easy-to-read bars on phone screens
   const bars = useMemo(() => hourly.filter((_, i) => i % 2 === 0).slice(0, 24), [hourly]);
   const maxY = useMemo(
     () => Math.max(180, Math.ceil(Math.max(...bars.map((r) => Number(r.q50 || 0))) / 50) * 50),
@@ -51,7 +49,6 @@ function SimpleHourlyChart({ hourly, bestSlot, lang }) {
   const innerH = h - padT - padB;
   const step = innerW / Math.max(1, bars.length);
   const bw = Math.max(8, step * 0.68);
-
   const y = (val) => padT + innerH - (Math.min(maxY, Math.max(0, val)) / maxY) * innerH;
 
   const isInBest = (ts) => {
@@ -135,22 +132,19 @@ function SimpleHourlyChart({ hourly, bestSlot, lang }) {
 export default function SimpleDashboard({
   data,
   lang,
-  ground,
-  setGround,
+  selectedGround,
+  nearbyGrounds,
+  onSelectGround,
+  nearbySummaries,
   hours,
   day,
-  recommendation,
   onOpenTech,
 }) {
   const best = data?.best_slot;
   const vInfo = best ? friendlyVerdict(best.verdict, lang) : null;
   const trustInfo = best ? friendlyTrust(best.confidence_label, lang) : null;
   const airInfo = best ? plainAirBand(best.pm25.q50) : null;
-  const otherGrounds = data?.other_grounds || [];
-  const dists = recommendation?.distances || {};
-  const gMeta = GROUNDS_META[ground] || { shortName: `Ground ${ground}` };
 
-  // Build plain-language explanation without decimals or jargon
   const plainReason = useMemo(() => {
     if (!best) return "";
     const diff = best.pm25.q50 <= 60
@@ -159,10 +153,20 @@ export default function SimpleDashboard({
         ? "This is the cleanest stretch of the day — lighter than the morning and night smog peak."
         : "Smog stays heavy across the whole window, so this is simply the least polluted option.";
     const trustNote = best.confidence_label === "Low"
-      ? " Note: nearby air sensors haven't updated very recently, so treat this estimate with extra care."
+      ? " Note: nearby air sensors haven't updated very recently or are farther away, so treat this estimate with extra care."
       : "";
     return diff + trustNote;
   }, [best]);
+
+  // Identify best pick among nearby grounds (if summaries loaded)
+  const bestPickId = useMemo(() => {
+    const scored = nearbyGrounds
+      .map((g) => ({ id: g.id, q50: nearbySummaries[g.id]?.q50 }))
+      .filter((x) => x.q50 !== undefined);
+    if (!scored.length) return nearbyGrounds[0]?.id;
+    scored.sort((a, b) => a.q50 - b.q50);
+    return scored[0].id;
+  }, [nearbyGrounds, nearbySummaries]);
 
   return (
     <>
@@ -175,14 +179,14 @@ export default function SimpleDashboard({
             {trustInfo && <span className={`trust-pill ${trustInfo.cls}`}>{trustInfo.text}</span>}
           </div>
           <p className="hero-label">
-            {lang === "hi" ? `${gMeta.shortName} पर सबसे अच्छा समय` : `Best ${hours}-hour window at ${gMeta.shortName}`}
+            {lang === "hi" ? `${selectedGround.name} पर सबसे अच्छा समय` : `Best ${hours}-hour window at ${selectedGround.name}`}
           </p>
           <p className="hero-time">
             {fmtTimeIST(best.start)} – {fmtTimeIST(best.end)} IST
           </p>
           <div className="hero-day">
-            {fmtShortDay(best.start)}
-            {dists[ground] !== undefined ? ` · ${dists[ground].toFixed(1)} km from you` : ""}
+            {fmtShortDay(best.start)} · {selectedGround.area}
+            {selectedGround.distanceKm !== undefined ? ` · ${selectedGround.distanceKm.toFixed(1)} km from you` : ""}
           </div>
           <p className="hero-air">
             {airInfo.label} (expected air score: {Math.round(best.pm25.q50)} · lower is cleaner)
@@ -194,44 +198,43 @@ export default function SimpleDashboard({
         </section>
       )}
 
-      {otherGrounds.length > 0 && (
-        <section className="card">
-          <h2 className="section-title">
-            {lang === "hi" ? "सभी 3 मैदानों की तुलना" : "Which ground is best right now?"}
-          </h2>
-          <p className="section-sub">
-            {lang === "hi"
-              ? "मैदान बदलने के लिए किसी भी कार्ड पर टैप करें।"
-              : "Tap any ground below to view its full schedule."}
-          </p>
-          <div className="grounds-grid">
-            {otherGrounds.map((g) => {
-              const gv = friendlyVerdict(g.verdict, lang);
-              const meta = GROUNDS_META[g.ground_id] || { shortName: g.ground_name };
-              const isRec = recommendation?.recommendedId === g.ground_id;
-              const dist = dists[g.ground_id];
-              return (
-                <button
-                  key={g.ground_id}
-                  className={`ground-chip ${g.ground_id === ground ? "selected" : ""}`}
-                  onClick={() => setGround(g.ground_id)}
-                >
-                  {isRec && <span className="rec-badge">{lang === "hi" ? "सुझाया गया" : "Best pick"}</span>}
-                  <div className="g-id">
-                    <span>{meta.shortName}</span>
-                    <span className={`mini-pill ${gv.cls}`}>{gv.pill.split(" ")[0]}</span>
-                  </div>
-                  <div className="g-pm">{plainAirBand(g.q50).label}</div>
-                  <div className="g-sub">
-                    {fmtTimeIST(g.start)} · {Math.round(g.q50)} score
-                    {dist !== undefined ? ` · ${dist.toFixed(1)} km` : ""}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-      )}
+      <section className="card">
+        <h2 className="section-title">
+          {lang === "hi" ? "आपके पास के क्रिकेट मैदान" : "Cricket grounds nearest to you"}
+        </h2>
+        <p className="section-sub">
+          {lang === "hi"
+            ? "हर मैदान का अलग पूर्वानुमान देखने के लिए टैप करें।"
+            : "Showing the closest real grounds to your chosen area. Tap any card for its unique forecast."}
+        </p>
+        <div className="grounds-grid" style={{ gridTemplateColumns: "repeat(2, 1fr)" }}>
+          {nearbyGrounds.map((g) => {
+            const sum = nearbySummaries[g.id];
+            const gv = sum ? friendlyVerdict(sum.verdict, lang) : null;
+            const isBest = g.id === bestPickId && Boolean(sum);
+            return (
+              <button
+                key={g.id}
+                className={`ground-chip ${g.id === selectedGround.id ? "selected" : ""}`}
+                onClick={() => onSelectGround(g)}
+              >
+                {isBest && <span className="rec-badge">{lang === "hi" ? "सबसे साफ़" : "Cleanest nearby"}</span>}
+                <div className="g-id">
+                  <span>{g.shortName}</span>
+                  {gv && <span className={`mini-pill ${gv.cls}`}>{gv.pill.split(" ")[0]}</span>}
+                </div>
+                <div className="g-pm">
+                  {sum ? plainAirBand(sum.q50).label : "Tap to check"}
+                </div>
+                <div className="g-sub">
+                  {g.distanceKm.toFixed(1)} km away · {g.area}
+                  {sum ? ` · ${Math.round(sum.q50)} score` : ""}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
       {data.hourly?.length > 0 && (
         <section className="card">
@@ -240,8 +243,8 @@ export default function SimpleDashboard({
           </h2>
           <p className="section-sub">
             {lang === "hi"
-              ? `आपका चुना गया दिन: ${day === "today" ? "आज" : "कल"} · छोटी हरी बार सबसे साफ़ है।`
-              : "Shorter green bars mean cleaner air; taller red bars mean heavier smog."}
+              ? `चुना गया दिन: ${day === "today" ? "आज" : "कल"} · छोटी हरी बार सबसे साफ़ है।`
+              : `Forecast for ${selectedGround.shortName}. Shorter green bars mean cleaner air; taller red bars mean heavier smog.`}
           </p>
           <SimpleHourlyChart hourly={data.hourly} bestSlot={best} lang={lang} />
         </section>

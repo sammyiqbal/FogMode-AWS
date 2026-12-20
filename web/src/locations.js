@@ -1,31 +1,22 @@
-// Real coordinates for Delhi-NCR areas & configured practice grounds (matching config/grounds.json)
+// Real verified coordinates for 14 Delhi-NCR cricket grounds & sports complexes
+// plus 14 selectable Delhi-NCR areas for "Find grounds near me".
 
-export const GROUNDS_META = {
-  A: {
-    id: "A",
-    name: "Sonipat Campus Ground",
-    shortName: "Sonipat Campus",
-    area: "Sonipat, Haryana",
-    lat: 28.99,
-    lon: 77.02,
-  },
-  B: {
-    id: "B",
-    name: "North Delhi / DTU Ground",
-    shortName: "North Delhi / DTU",
-    area: "Rohini–DTU, Delhi",
-    lat: 28.745,
-    lon: 77.115,
-  },
-  C: {
-    id: "C",
-    name: "Narela–Alipur Ground",
-    shortName: "Narela–Alipur",
-    area: "Outer North Delhi",
-    lat: 28.819,
-    lon: 77.127,
-  },
-};
+export const PRACTICE_GROUNDS = [
+  { id: "dcrust_murthal", name: "DCRUST Ground, Murthal", shortName: "DCRUST Murthal", area: "Murthal, Sonipat", lat: 29.0272, lon: 77.0622 },
+  { id: "sonipat_campus", name: "Sonipat Campus Ground", shortName: "Sonipat Campus", area: "Sonipat, Haryana", lat: 28.9900, lon: 77.0200 },
+  { id: "narela_alipur", name: "Narela–Alipur Ground", shortName: "Narela–Alipur", area: "Outer North Delhi", lat: 28.8190, lon: 77.1270 },
+  { id: "bawana_complex", name: "Rajiv Gandhi Sports Complex", shortName: "Bawana Complex", area: "Bawana, Delhi", lat: 28.8022, lon: 77.0285 },
+  { id: "dtu_ground", name: "DTU Sports Ground", shortName: "DTU Ground", area: "Shahbad / North Delhi", lat: 28.7501, lon: 77.1113 },
+  { id: "dda_rohini", name: "DDA Sports Complex, Rohini", shortName: "DDA Rohini", area: "Rohini, Delhi", lat: 28.7114, lon: 77.1297 },
+  { id: "chhatrasal", name: "Chhatrasal Stadium", shortName: "Chhatrasal", area: "Model Town, Delhi", lat: 28.7038, lon: 77.1874 },
+  { id: "roshanara", name: "Roshanara Club Ground", shortName: "Roshanara Club", area: "Civil Lines, Delhi", lat: 28.6745, lon: 77.1954 },
+  { id: "yamuna_complex", name: "Yamuna Sports Complex", shortName: "Yamuna Complex", area: "Surajmal Vihar, East Delhi", lat: 28.6631, lon: 77.3119 },
+  { id: "arun_jaitley", name: "Arun Jaitley Stadium", shortName: "Arun Jaitley", area: "Central Delhi (ITO)", lat: 28.6378, lon: 77.2431 },
+  { id: "siri_fort", name: "Siri Fort Sports Complex", shortName: "Siri Fort", area: "South Delhi", lat: 28.5521, lon: 77.2193 },
+  { id: "dda_dwarka", name: "DDA Sports Complex, Dwarka Sec-11", shortName: "DDA Dwarka", area: "Dwarka, West Delhi", lat: 28.5911, lon: 77.0515 },
+  { id: "tau_devi_lal", name: "Tau Devi Lal Stadium", shortName: "Tau Devi Lal", area: "Gurugram, Haryana", lat: 28.4422, lon: 77.0364, outsideCore: true },
+  { id: "noida_stadium", name: "Noida Stadium, Sec-21A", shortName: "Noida Stadium", area: "Noida, UP", lat: 28.5894, lon: 77.3395, outsideCore: true },
+];
 
 export const NCR_LOCATIONS = [
   { id: "sonipat", label: "Sonipat City", group: "Haryana", lat: 28.9931, lon: 77.0151 },
@@ -39,6 +30,8 @@ export const NCR_LOCATIONS = [
   { id: "pitampura", label: "Pitampura / Shalimar Bagh", group: "NW Delhi", lat: 28.7041, lon: 77.1310 },
   { id: "civil_lines", label: "Civil Lines / Model Town", group: "Central-North Delhi", lat: 28.6814, lon: 77.2227 },
   { id: "central", label: "Connaught Place / Central Delhi", group: "Central Delhi", lat: 28.6315, lon: 77.2167 },
+  { id: "east_delhi", label: "East Delhi / Anand Vihar", group: "East Delhi", lat: 28.6469, lon: 77.3160 },
+  { id: "south_delhi", label: "South Delhi / Hauz Khas", group: "South Delhi", lat: 28.5494, lon: 77.2001 },
   { id: "dwarka", label: "Dwarka", group: "West Delhi", lat: 28.5921, lon: 77.0460 },
   { id: "gurugram", label: "Gurugram (outside core zone)", group: "NCR", lat: 28.4595, lon: 77.0266, outsideCore: true },
   { id: "noida", label: "Noida (outside core zone)", group: "NCR", lat: 28.5355, lon: 77.3910, outsideCore: true },
@@ -55,54 +48,13 @@ export function haversineKm(lat1, lon1, lat2, lon2) {
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
 }
 
-export function groundDistancesFrom(lat, lon) {
-  const out = {};
-  for (const [id, g] of Object.entries(GROUNDS_META)) {
-    out[id] = haversineKm(lat, lon, g.lat, g.lon);
-  }
-  return out;
-}
-
-/**
- * Pick the best recommended ground for a chosen user location + live forecasts.
- * Balances air quality (primary) and practical distance (1.2 µg/m³ per km penalty).
- */
-export function recommendGroundForLocation(lat, lon, otherGrounds = []) {
-  const dists = groundDistancesFrom(lat, lon);
-  const nearestId = Object.entries(dists).sort((a, b) => a[1] - b[1])[0][0];
-
-  if (!otherGrounds.length) {
-    return {
-      recommendedId: nearestId,
-      nearestId,
-      distances: dists,
-      reason: `Closest practice ground is ${GROUNDS_META[nearestId].shortName} (${dists[nearestId].toFixed(1)} km away).`,
-    };
-  }
-
-  const scored = otherGrounds.map((g) => {
-    const dist = dists[g.ground_id] ?? 0;
-    const airScore = Number(g.q50);
-    // Light distance nudge so a cleaner ground nearby wins over one very far unless air is much cleaner
-    const combined = airScore + dist * 1.2;
-    return { ...g, distanceKm: dist, combined };
-  });
-  scored.sort((a, b) => a.combined - b.combined);
-  const best = scored[0];
-  const nearest = scored.find((g) => g.ground_id === nearestId) || scored[0];
-
-  let reason;
-  if (best.ground_id === nearest.ground_id) {
-    reason = `${GROUNDS_META[best.ground_id].shortName} is both closest (${best.distanceKm.toFixed(1)} km away) and has the best balance of cleaner air today.`;
-  } else {
-    const airDiff = Math.round(nearest.q50 - best.q50);
-    reason =
-      airDiff > 10
-        ? `Closest is ${GROUNDS_META[nearest.ground_id].shortName} (${nearest.distanceKm.toFixed(1)} km), but ${GROUNDS_META[best.ground_id].shortName} (${best.distanceKm.toFixed(1)} km away) has noticeably cleaner air right now.`
-        : `${GROUNDS_META[best.ground_id].shortName} (${best.distanceKm.toFixed(1)} km) is recommended as the best balance of air quality and distance.`;
-  }
-
-  return { recommendedId: best.ground_id, nearestId, distances: dists, reason, scored };
+export function findNearbyGrounds(lat, lon, limit = 4) {
+  return PRACTICE_GROUNDS.map((g) => ({
+    ...g,
+    distanceKm: haversineKm(lat, lon, g.lat, g.lon),
+  }))
+    .sort((a, b) => a.distanceKm - b.distanceKm)
+    .slice(0, limit);
 }
 
 export const ABLATION_ROWS = [

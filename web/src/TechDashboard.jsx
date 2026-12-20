@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { ABLATION_ROWS, GROUNDS_META } from "./locations";
+import { ABLATION_ROWS } from "./locations";
 
 function fmtTimeIST(iso) {
   if (!iso) return "";
@@ -144,19 +144,19 @@ function QuantileRangeChart({ hourly, bestSlot }) {
   );
 }
 
-export default function TechDashboard({ data, ground, setGround }) {
+export default function TechDashboard({ data, selectedGround, nearbyGrounds, nearbySummaries, onSelectGround }) {
   const best = data?.best_slot;
   const stations = data?.stations || [];
-  const otherGrounds = data?.other_grounds || [];
   const otherSlots = data?.other_slots || [];
   const proof = data?.model_proof;
 
   return (
     <>
       <section className="card">
-        <h2 className="section-title">Inference Provenance & Slot Telemetry ({GROUNDS_META[ground]?.shortName || ground})</h2>
+        <h2 className="section-title">Dynamic Fusion Telemetry — {selectedGround.name}</h2>
         <p className="section-sub">
-          Technical view for ML review & judging. Issued UTC: <code>{data.issued_at}</code> · Source: <code>{data.source}</code>
+          Coords: <code>{selectedGround.lat.toFixed(4)}, {selectedGround.lon.toFixed(4)}</code> · Issued UTC:{" "}
+          <code>{data.issued_at}</code> · Source: <code>{data.source}</code>
         </p>
         <div className="kpi-grid">
           <div className="kpi">
@@ -182,7 +182,8 @@ export default function TechDashboard({ data, ground, setGround }) {
         </div>
         {best?.reason && (
           <p style={{ fontSize: "0.84rem", color: "#334155", marginBottom: 0, marginTop: 10 }}>
-            <strong>Decision rationale:</strong> {best.reason} <em>(Formula: S = q50 + 0.5 × (q90 − q50); Go iff avg q50 ≤ 60 and max q90 ≤ 90 µg/m³)</em>
+            <strong>Decision rationale:</strong> {best.reason}{" "}
+            <em>(S = q50 + 0.5 × (q90 − q50); Go iff avg q50 ≤ 60 and max q90 ≤ 90 µg/m³)</em>
           </p>
         )}
       </section>
@@ -191,45 +192,48 @@ export default function TechDashboard({ data, ground, setGround }) {
         <section className="card">
           <h2 className="section-title">48-Hour Quantile Forecast Band (PM2.5, µg/m³)</h2>
           <p className="section-sub">
-            LightGBM quantile models (<code>alpha ∈ &#123;0.1, 0.5, 0.9&#125;</code>, <code>log1p</code> target transform, non-crossing sorted).
+            LightGBM quantile models (<code>alpha ∈ &#123;0.1, 0.5, 0.9&#125;</code>, <code>log1p</code> target transform, non-crossing sorted) dynamically fused from the nearest 2 of 6 OpenAQ stations (S1–S6).
           </p>
           <QuantileRangeChart hourly={data.hourly} bestSlot={best} />
         </section>
       )}
 
-      {otherGrounds.length > 0 && (
+      {nearbyGrounds.length > 0 && (
         <section className="card">
-          <h2 className="section-title">All Grounds — Quantile Comparison</h2>
+          <h2 className="section-title">Nearby Grounds — Quantile Comparison</h2>
           <div className="table-wrap">
             <table className="proof-table">
               <thead>
                 <tr>
                   <th>Ground</th>
+                  <th>Dist</th>
                   <th>Verdict</th>
                   <th>q10</th>
                   <th>q50</th>
                   <th>q90</th>
                   <th>Conf</th>
-                  <th>Tied?</th>
                 </tr>
               </thead>
               <tbody>
-                {otherGrounds.map((g) => (
-                  <tr
-                    key={g.ground_id}
-                    className={g.ground_id === ground ? "highlight" : ""}
-                    style={{ cursor: "pointer" }}
-                    onClick={() => setGround(g.ground_id)}
-                  >
-                    <td>{g.ground_id} — {GROUNDS_META[g.ground_id]?.shortName || g.ground_name}</td>
-                    <td><span className={`mini-pill ${verdictClass(g.verdict)}`}>{g.verdict}</span></td>
-                    <td>{Number(g.q10).toFixed(1)}</td>
-                    <td>{Number(g.q50).toFixed(1)}</td>
-                    <td>{Number(g.q90).toFixed(1)}</td>
-                    <td>{Number(g.confidence).toFixed(3)}</td>
-                    <td>{g.is_tied ? "Yes" : "No"}</td>
-                  </tr>
-                ))}
+                {nearbyGrounds.map((g) => {
+                  const s = nearbySummaries[g.id];
+                  return (
+                    <tr
+                      key={g.id}
+                      className={g.id === selectedGround.id ? "highlight" : ""}
+                      style={{ cursor: "pointer" }}
+                      onClick={() => onSelectGround(g)}
+                    >
+                      <td>{g.shortName}</td>
+                      <td>{g.distanceKm.toFixed(1)} km</td>
+                      <td>{s ? <span className={`mini-pill ${verdictClass(s.verdict)}`}>{s.verdict}</span> : "…"}</td>
+                      <td>{s ? Number(s.q10).toFixed(1) : "—"}</td>
+                      <td>{s ? Number(s.q50).toFixed(1) : "—"}</td>
+                      <td>{s ? Number(s.q90).toFixed(1) : "—"}</td>
+                      <td>{s ? Number(s.confidence).toFixed(3) : "—"}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -237,9 +241,9 @@ export default function TechDashboard({ data, ground, setGround }) {
       )}
 
       <section className="card">
-        <h2 className="section-title">Station Freshness & Distance Fusion Weights</h2>
+        <h2 className="section-title">Nearest 2 Stations — Freshness & Distance Fusion Weights</h2>
         <p className="section-sub">
-          <code>wᵢ(t) = exp(-ageᵢ / 3h) × exp(-distᵢ / 10 km)</code> · Sorted descending by weight.
+          <code>wᵢ(t) = exp(-ageᵢ / 3h) × exp(-distᵢ / 10 km)</code> · Selected dynamically from S1–S6.
         </p>
         {stations.map((s) => (
           <div className={`station-row ${s.stale ? "stale" : ""}`} key={s.station_id}>
