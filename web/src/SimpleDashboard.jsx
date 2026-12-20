@@ -144,6 +144,7 @@ export default function SimpleDashboard({
   const vInfo = best ? friendlyVerdict(best.verdict, lang) : null;
   const trustInfo = best ? friendlyTrust(best.confidence_label, lang) : null;
   const airInfo = best ? plainAirBand(best.pm25.q50) : null;
+  const isGlobal = Boolean(data?.is_global_fallback || data?.source === "cams_global");
 
   const plainReason = useMemo(() => {
     if (!best) return "";
@@ -152,11 +153,13 @@ export default function SimpleDashboard({
       : best.pm25.q50 <= 120
         ? "This is the cleanest stretch of the day — lighter than the morning and night smog peak."
         : "Smog stays heavy across the whole window, so this is simply the least polluted option.";
-    const trustNote = best.confidence_label === "Low"
-      ? " Note: nearby air sensors haven't updated very recently or are farther away, so treat this estimate with extra care."
-      : "";
+    const trustNote = isGlobal
+      ? " Shown using the global CAMS air forecast because this city is outside our trained Delhi-NCR area."
+      : best.confidence_label === "Low"
+        ? " Note: nearby air sensors haven't updated very recently or are farther away, so treat this estimate with extra care."
+        : "";
     return diff + trustNote;
-  }, [best]);
+  }, [best, isGlobal]);
 
   // Identify best pick among nearby grounds (if summaries loaded)
   const bestPickId = useMemo(() => {
@@ -198,43 +201,45 @@ export default function SimpleDashboard({
         </section>
       )}
 
-      <section className="card">
-        <h2 className="section-title">
-          {lang === "hi" ? "आपके पास के क्रिकेट मैदान" : "Cricket grounds nearest to you"}
-        </h2>
-        <p className="section-sub">
-          {lang === "hi"
-            ? "हर मैदान का अलग पूर्वानुमान देखने के लिए टैप करें।"
-            : "Showing the closest real grounds to your chosen area. Tap any card for its unique forecast."}
-        </p>
-        <div className="grounds-grid" style={{ gridTemplateColumns: "repeat(2, 1fr)" }}>
-          {nearbyGrounds.map((g) => {
-            const sum = nearbySummaries[g.id];
-            const gv = sum ? friendlyVerdict(sum.verdict, lang) : null;
-            const isBest = g.id === bestPickId && Boolean(sum);
-            return (
-              <button
-                key={g.id}
-                className={`ground-chip ${g.id === selectedGround.id ? "selected" : ""}`}
-                onClick={() => onSelectGround(g)}
-              >
-                {isBest && <span className="rec-badge">{lang === "hi" ? "सबसे साफ़" : "Cleanest nearby"}</span>}
-                <div className="g-id">
-                  <span>{g.shortName}</span>
-                  {gv && <span className={`mini-pill ${gv.cls}`}>{gv.pill.split(" ")[0]}</span>}
-                </div>
-                <div className="g-pm">
-                  {sum ? plainAirBand(sum.q50).label : "Tap to check"}
-                </div>
-                <div className="g-sub">
-                  {g.distanceKm.toFixed(1)} km away · {g.area}
-                  {sum ? ` · ${Math.round(sum.q50)} score` : ""}
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </section>
+      {!isGlobal && (
+        <section className="card">
+          <h2 className="section-title">
+            {lang === "hi" ? "आपके पास के क्रिकेट मैदान" : "Cricket grounds nearest to you"}
+          </h2>
+          <p className="section-sub">
+            {lang === "hi"
+              ? "हर मैदान का अलग पूर्वानुमान देखने के लिए टैप करें।"
+              : "Showing the closest real grounds to your chosen area. Tap any card for its unique forecast."}
+          </p>
+          <div className="grounds-grid" style={{ gridTemplateColumns: "repeat(2, 1fr)" }}>
+            {nearbyGrounds.map((g) => {
+              const sum = nearbySummaries[g.id];
+              const gv = sum ? friendlyVerdict(sum.verdict, lang) : null;
+              const isBest = g.id === bestPickId && Boolean(sum);
+              return (
+                <button
+                  key={g.id}
+                  className={`ground-chip ${g.id === selectedGround.id ? "selected" : ""}`}
+                  onClick={() => onSelectGround(g)}
+                >
+                  {isBest && <span className="rec-badge">{lang === "hi" ? "सबसे साफ़" : "Cleanest nearby"}</span>}
+                  <div className="g-id">
+                    <span>{g.shortName}</span>
+                    {gv && <span className={`mini-pill ${gv.cls}`}>{gv.pill.split(" ")[0]}</span>}
+                  </div>
+                  <div className="g-pm">
+                    {sum ? plainAirBand(sum.q50).label : "Tap to check"}
+                  </div>
+                  <div className="g-sub">
+                    {g.distanceKm.toFixed(1)} km away · {g.area}
+                    {sum ? ` · ${Math.round(sum.q50)} score` : ""}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {data.hourly?.length > 0 && (
         <section className="card">

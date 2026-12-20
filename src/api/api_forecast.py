@@ -13,6 +13,8 @@ from __future__ import annotations
 import json
 import math
 import os
+import urllib.parse
+import urllib.request
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
@@ -154,6 +156,108 @@ def _score_slots(
     return best, others, all_avoid
 
 
+def _fetch_cams_global_forecast(
+    lat: float,
+    lon: float,
+    name: str,
+    hours: int,
+    day: str,
+) -> dict[str, Any]:
+    """Live fallback for locations > 45 km outside the trained Delhi-NCR 6-station network.
+
+    Uses Open-Meteo's free CAMS global PM2.5 forecast (~45 km grid) via stdlib urllib.
+    Clearly labelled `source: 'cams_global'` with ±20% guide band (NOT LightGBM quantiles).
+    """
+    now_utc = datetime.now(timezone.utc)
+    qs = urllib.parse.urlencode(
+        {
+            "latitude": f"{lat:.4f}",
+            "longitude": f"{lon:.4f}",
+            "hourly": "pm2_5",
+            "forecast_days": 3,
+            "timezone": "UTC",
+        }
+    )
+    url = f"https://air-quality-api.open-meteo.com/v1/air-quality?{qs}"
+    req = urllib.request.Request(url, headers={"User-Agent": "ClearAirWindow/1.0"})
+    with urllib.request.urlopen(req, timeout=8) as resp:
+        payload = json.loads(resp.read().decode("utf-8"))
+
+    hourly_raw = payload.get("hourly") or {}
+    times = hourly_raw.get("time") or []
+    vals = hourly_raw.get("pm2_5") or []
+    hourly_ist: list[dict[str, Any]] = []
+    for t_str, v in zip(times, vals):
+        if v is None:
+            continue
+        ts_utc = datetime.fromisoformat(t_str.replace("Z", "+00:00"))
+        if ts_utc.tzinfo is None:
+            ts_utc = ts_utc.replace(tzinfo=timezone.utc)
+        # Keep future 48 hours from roughly now
+        if ts_utc < now_utc - timedelta(hours=1):
+            continue
+        pm = max(0.0, float(v))
+        ts_ist = ts_utc.astimezone(IST).isoformat()
+        hourly_ist.append(
+            {
+                "ts": ts_ist,
+                "q10": round(pm * 0.8, 1),
+                "q50": round(pm, 1),
+                "q90": round(pm * 1.2, 1),
+            }
+        )
+        if len(hourly_ist) >= 48:
+            break
+
+    station_details = [
+        {
+            "station_id": "CAMS",
+            "name": "CAMS Global Model (~45 km grid, Open-Meteo)",
+            "distance_km": 0.0,
+            "age_minutes": 0,
+            "weight": 1.0,
+            "stale": False,
+        }
+    ]
+    conf = 0.55  # honest Medium trust: global grid without local station calibration
+
+    avail_dates = sorted({datetime.fromisoformat(r["ts"]).astimezone(IST).date() for r in hourly_ist})
+    now_ist_date = datetime.now(IST).date()
+    today_date = now_ist_date if now_ist_date in avail_dates else (avail_dates[0] if avail_dates else None)
+    tomorrow_date = (today_date + timedelta(days=1)) if today_date else None
+    target_date = tomorrow_date if (day == "tomorrow" and tomorrow_date in avail_dates) else today_date
+
+    best, others, all_avoid = _score_slots(hourly_ist, hours, target_date, conf, station_details)
+    if best is None:
+        best, others, all_avoid = _score_slots(hourly_ist, hours, None, conf, station_details)
+    if best:
+        best["reason"] = (
+            best.get("reason", "")
+            + " Note: Outside our trained Delhi-NCR region — using live CAMS global forecast (~45 km grid) with a ±20% guide band."
+        )
+
+    return {
+        "ground_id": "GLOBAL",
+        "ground_name": name,
+        "lat": lat,
+        "lon": lon,
+        "issued_at": now_utc.isoformat(),
+        "model_version": "cams-global-fallback",
+        "source": "cams_global",
+        "is_global_fallback": True,
+        "stale": False,
+        "best_slot": best,
+        "other_slots": others,
+        "all_avoid": all_avoid,
+        "hourly": hourly_ist,
+        "stations": station_details,
+        "requested_hours": hours,
+        "requested_day": day,
+        "baseline_note": MODEL_PROOF["baseline_note"],
+        "model_proof": MODEL_PROOF,
+    }
+
+
 def _fuse_for_coords(
     lat: float,
     lon: float,
@@ -163,11 +267,7 @@ def _fuse_for_coords(
     stations_all: list[dict[str, Any]],
     ddb: Any,
 ) -> dict[str, Any] | None:
-    """Dynamically fuse the nearest 2 trained stations from all 6 stations for ANY (lat, lon)."""
-    fc_table = ddb.Table(os.environ.get("FORECASTS_TABLE", "caw_forecasts"))
-    rd_table = ddb.Table(os.environ.get("READINGS_TABLE", "caw_readings"))
-    now_utc = datetime.now(timezone.utc)
-
+    """Dynamically fuse nearest 2 trained Delhi-NCR stations (<=45 km), else live CAMS global fallback."""
     ranked_st = sorted(
         [
             {**s, "distance_km": _haversine_km(lat, lon, float(s["lat"]), float(s["lon"]))}
@@ -176,9 +276,16 @@ def _fuse_for_coords(
         ],
         key=lambda x: x["distance_km"],
     )
-    nearest_2 = ranked_st[:2]
-    if not nearest_2:
+    if not ranked_st:
         return None
+    # Outside 45 km of our 6 trained Delhi-NCR stations -> honest global CAMS fallback!
+    if ranked_st[0]["distance_km"] > 45.0:
+        return _fetch_cams_global_forecast(lat, lon, name, hours, day)
+
+    fc_table = ddb.Table(os.environ.get("FORECASTS_TABLE", "caw_forecasts"))
+    rd_table = ddb.Table(os.environ.get("READINGS_TABLE", "caw_readings"))
+    now_utc = datetime.now(timezone.utc)
+    nearest_2 = ranked_st[:2]
 
     # Fetch live 48h forecasts & latest reading age for each of the nearest 2 stations
     fc_by_sid: dict[str, dict[str, dict[str, Any]]] = {}

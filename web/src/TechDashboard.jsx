@@ -149,11 +149,14 @@ export default function TechDashboard({ data, selectedGround, nearbyGrounds, nea
   const stations = data?.stations || [];
   const otherSlots = data?.other_slots || [];
   const proof = data?.model_proof;
+  const isGlobal = Boolean(data?.is_global_fallback || data?.source === "cams_global");
 
   return (
     <>
       <section className="card">
-        <h2 className="section-title">Dynamic Fusion Telemetry — {selectedGround.name}</h2>
+        <h2 className="section-title">
+          {isGlobal ? "Global Fallback Telemetry" : "Dynamic Fusion Telemetry"} — {selectedGround.name}
+        </h2>
         <p className="section-sub">
           Coords: <code>{selectedGround.lat.toFixed(4)}, {selectedGround.lon.toFixed(4)}</code> · Issued UTC:{" "}
           <code>{data.issued_at}</code> · Source: <code>{data.source}</code>
@@ -192,13 +195,15 @@ export default function TechDashboard({ data, selectedGround, nearbyGrounds, nea
         <section className="card">
           <h2 className="section-title">48-Hour Quantile Forecast Band (PM2.5, µg/m³)</h2>
           <p className="section-sub">
-            LightGBM quantile models (<code>alpha ∈ &#123;0.1, 0.5, 0.9&#125;</code>, <code>log1p</code> target transform, non-crossing sorted) dynamically fused from the nearest 2 of 6 OpenAQ stations (S1–S6).
+            {isGlobal
+              ? "CAMS global forecast (~45 km grid, Open-Meteo). Shaded band is an illustrative ±20% guide around the CAMS point value — local LightGBM (2026-12-20) runs within 45 km of Delhi-NCR stations S1–S6."
+              : <>LightGBM quantile models (<code>alpha ∈ &#123;0.1, 0.5, 0.9&#125;</code>, <code>log1p</code> target transform, non-crossing sorted) dynamically fused from the nearest 2 of 6 OpenAQ stations (S1–S6).</>}
           </p>
           <QuantileRangeChart hourly={data.hourly} bestSlot={best} />
         </section>
       )}
 
-      {nearbyGrounds.length > 0 && (
+      {!isGlobal && nearbyGrounds.length > 0 && (
         <section className="card">
           <h2 className="section-title">Nearby Grounds — Quantile Comparison</h2>
           <div className="table-wrap">

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 import {
+  INDIA_CITIES,
   NCR_LOCATIONS,
   PRACTICE_GROUNDS,
   findNearbyGrounds,
@@ -17,7 +18,11 @@ function App() {
   const [view, setView] = useState(() => localStorage.getItem("caw_view") || "simple");
   const [lang, setLang] = useState(() => localStorage.getItem("caw_lang") || "en");
   const [locId, setLocId] = useState(() => localStorage.getItem("caw_loc") || "sonipat");
-  const [customCoords, setCustomCoords] = useState(null);
+  const [customPlace, setCustomPlace] = useState(null); // { id, label, group, lat, lon, isGlobal }
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState([]);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState("");
   const [gpsStatus, setGpsStatus] = useState("");
   const [selectedGroundId, setSelectedGroundId] = useState(() => localStorage.getItem("caw_gid") || "sonipat_campus");
   const [hours, setHours] = useState(() => Number(localStorage.getItem("caw_hours") || 2));
@@ -29,33 +34,48 @@ function App() {
 
   useEffect(() => { localStorage.setItem("caw_view", view); }, [view]);
   useEffect(() => { localStorage.setItem("caw_lang", lang); }, [lang]);
-  useEffect(() => { localStorage.setItem("caw_loc", locId); }, [locId]);
+  useEffect(() => {
+    if (locId !== "custom" && locId !== "gps") localStorage.setItem("caw_loc", locId);
+  }, [locId]);
   useEffect(() => { localStorage.setItem("caw_gid", selectedGroundId); }, [selectedGroundId]);
   useEffect(() => { localStorage.setItem("caw_hours", String(hours)); }, [hours]);
   useEffect(() => { localStorage.setItem("caw_day", day); }, [day]);
 
   const activeLocation = useMemo(() => {
-    if (locId === "gps" && customCoords) {
-      return { id: "gps", label: "Your GPS location", lat: customCoords.lat, lon: customCoords.lon, outsideCore: false };
-    }
-    return NCR_LOCATIONS.find((l) => l.id === locId) || NCR_LOCATIONS[0];
-  }, [locId, customCoords]);
+    if ((locId === "custom" || locId === "gps") && customPlace) return customPlace;
+    const ncr = NCR_LOCATIONS.find((l) => l.id === locId);
+    if (ncr) return ncr;
+    const india = INDIA_CITIES.find((c) => c.id === locId);
+    if (india) return india;
+    return NCR_LOCATIONS[0];
+  }, [locId, customPlace]);
 
-  // Nearest 4 real cricket grounds to the user's chosen location / GPS pin
+  const isGlobalCity = Boolean(activeLocation.isGlobal);
+
   const nearbyGrounds = useMemo(
-    () => findNearbyGrounds(activeLocation.lat, activeLocation.lon, 4),
-    [activeLocation]
+    () => (isGlobalCity ? [] : findNearbyGrounds(activeLocation.lat, activeLocation.lon, 4)),
+    [activeLocation, isGlobalCity]
   );
 
   const selectedGround = useMemo(() => {
+    if (isGlobalCity) {
+      return {
+        id: activeLocation.id,
+        name: `${activeLocation.label}`,
+        shortName: activeLocation.label,
+        area: activeLocation.group || "India (Global CAMS)",
+        lat: activeLocation.lat,
+        lon: activeLocation.lon,
+        isGlobal: true,
+      };
+    }
     const inNearby = nearbyGrounds.find((g) => g.id === selectedGroundId);
     if (inNearby) return inNearby;
     const any = PRACTICE_GROUNDS.find((g) => g.id === selectedGroundId);
     if (any) return { ...any, distanceKm: nearbyGrounds[0]?.distanceKm };
     return nearbyGrounds[0];
-  }, [nearbyGrounds, selectedGroundId]);
+  }, [isGlobalCity, activeLocation, nearbyGrounds, selectedGroundId]);
 
-  // Fetch main dynamic forecast for the selected ground's exact (lat, lon)
   const loadSelected = async (g = selectedGround) => {
     if (!g) return;
     setLoading(true);
@@ -72,7 +92,7 @@ function App() {
       if (!res.ok) throw new Error(`API returned HTTP ${res.status}`);
       const json = await res.json();
       setData(json);
-      if (json.best_slot) {
+      if (!g.isGlobal && json.best_slot) {
         setNearbySummaries((prev) => ({
           ...prev,
           [g.id]: {
@@ -93,10 +113,11 @@ function App() {
 
   useEffect(() => {
     loadSelected(selectedGround);
-  }, [selectedGround.id, hours, day]);
+  }, [selectedGround.id, selectedGround.lat, selectedGround.lon, hours, day]);
 
-  // Load summary verdicts for all 4 nearby grounds in parallel so user can compare cleanly
+  // Fetch comparison summaries only when in Delhi-NCR mode
   useEffect(() => {
+    if (isGlobalCity || !nearbyGrounds.length) return;
     let cancelled = false;
     const fetchAll = async () => {
       const updates = {};
@@ -123,7 +144,7 @@ function App() {
               };
             }
           } catch {
-            // keep individual card gracefully unloaded on transient error
+            // ignore transient card failure
           }
         })
       );
@@ -133,14 +154,16 @@ function App() {
     };
     fetchAll();
     return () => { cancelled = true; };
-  }, [nearbyGrounds.map((g) => g.id).join(","), hours, day]);
+  }, [isGlobalCity, nearbyGrounds.map((g) => g.id).join(","), hours, day]);
 
   const handleLocationChange = (newLocId) => {
     setGpsStatus("");
+    setSearchResults([]);
+    setSearchError("");
     setLocId(newLocId);
-    const chosen = NCR_LOCATIONS.find((l) => l.id === newLocId);
-    if (chosen) {
-      const nearest = findNearbyGrounds(chosen.lat, chosen.lon, 1)[0];
+    const ncr = NCR_LOCATIONS.find((l) => l.id === newLocId);
+    if (ncr) {
+      const nearest = findNearbyGrounds(ncr.lat, ncr.lon, 1)[0];
       if (nearest) setSelectedGroundId(nearest.id);
     }
   };
@@ -150,25 +173,80 @@ function App() {
       setGpsStatus("GPS not supported in this browser.");
       return;
     }
-    setGpsStatus("Finding nearest cricket grounds...");
+    setGpsStatus("Locating...");
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        const coords = { lat: pos.coords.latitude, lon: pos.coords.longitude };
-        setCustomCoords(coords);
+        const lat = pos.coords.latitude;
+        const lon = pos.coords.longitude;
+        // Check if within ~50 km of Sonipat/Delhi core (approx 28.1-29.4N, 76.5-77.8E)
+        const inNcr = lat >= 28.1 && lat <= 29.4 && lon >= 76.5 && lon <= 77.8;
+        setCustomPlace({
+          id: "gps",
+          label: "Your GPS Location",
+          group: inNcr ? "Delhi-NCR" : "Global CAMS",
+          lat,
+          lon,
+          isGlobal: !inNcr,
+        });
         setLocId("gps");
-        const nearest = findNearbyGrounds(coords.lat, coords.lon, 1)[0];
-        if (nearest) setSelectedGroundId(nearest.id);
-        setGpsStatus("Showing grounds nearest to your GPS location");
+        if (inNcr) {
+          const nearest = findNearbyGrounds(lat, lon, 1)[0];
+          if (nearest) setSelectedGroundId(nearest.id);
+        }
+        setGpsStatus(inNcr ? "Using your location in Delhi-NCR" : "Using your location (Global CAMS preview)");
       },
-      () => setGpsStatus("Location access denied — pick an area from the list."),
+      () => setGpsStatus("Location access denied — pick a city from the list."),
       { timeout: 8000 }
     );
+  };
+
+  const handleSearchCity = async (e) => {
+    e.preventDefault();
+    const q = searchQuery.trim();
+    if (q.length < 2) return;
+    setSearching(true);
+    setSearchError("");
+    setSearchResults([]);
+    try {
+      const res = await fetch(
+        `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&country=IN&count=5&language=en&format=json`
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      const hits = (json.results || []).filter((r) => r.country_code === "IN");
+      if (!hits.length) setSearchError("No Indian city found. Try another spelling.");
+      setSearchResults(hits);
+    } catch {
+      setSearchError("City search unavailable — pick one from the dropdown.");
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const handlePickSearchedCity = (hit) => {
+    const inNcr = hit.latitude >= 28.2 && hit.latitude <= 29.3 && hit.longitude >= 76.6 && hit.longitude <= 77.7;
+    setCustomPlace({
+      id: `city_${hit.id}`,
+      label: hit.name,
+      group: hit.admin1 || "India",
+      lat: hit.latitude,
+      lon: hit.longitude,
+      isGlobal: !inNcr,
+    });
+    setLocId("custom");
+    setSearchResults([]);
+    setSearchQuery("");
+    if (inNcr) {
+      const nearest = findNearbyGrounds(hit.latitude, hit.longitude, 1)[0];
+      if (nearest) setSelectedGroundId(nearest.id);
+    }
   };
 
   const ageMin = data?.issued_at
     ? Math.max(0, Math.round((Date.now() - new Date(data.issued_at).getTime()) / 60000))
     : null;
   const isStale = Boolean(data?.source === "cams_fallback" || data?.stale);
+  const usingGlobal = Boolean(isGlobalCity || data?.source === "cams_global");
 
   return (
     <main className="app">
@@ -185,6 +263,9 @@ function App() {
                 : lang === "hi"
                   ? "क्रिकेट प्रैक्टिस के लिए हवा का पूर्वानुमान"
                   : "Cricket practice air quality planner"}
+              <span className={`mode-badge ${usingGlobal ? "global" : "local"}`}>
+                {usingGlobal ? "Global CAMS" : "Local AI Model"}
+              </span>
             </p>
           </div>
         </div>
@@ -205,16 +286,29 @@ function App() {
       <section className="card controls">
         <div>
           <label htmlFor="location-select">
-            {lang === "hi" ? "1. आपका इलाका चुनें (पास के मैदान मिलेंगे)" : "1. Where are you? (Finds nearest cricket grounds)"}
+            {lang === "hi" ? "1. इलाका या शहर चुनें" : "1. Choose area or Indian city"}
           </label>
           <div className="loc-row">
             <select id="location-select" value={locId} onChange={(e) => handleLocationChange(e.target.value)}>
-              {customCoords && <option value="gps">My GPS Location</option>}
-              {NCR_LOCATIONS.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.label} — {l.group}
+              {customPlace && (locId === "custom" || locId === "gps") && (
+                <option value={locId}>
+                  {customPlace.label} — {customPlace.group}
                 </option>
-              ))}
+              )}
+              <optgroup label="Delhi-NCR (Custom Trained LightGBM AI Model)">
+                {NCR_LOCATIONS.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.label} — {l.group}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="Other Indian Cities (Global CAMS Preview)">
+                {INDIA_CITIES.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.label} — {c.group}
+                  </option>
+                ))}
+              </optgroup>
             </select>
             <button type="button" className="gps-btn" onClick={handleUseGps}>
               {lang === "hi" ? "मेरी लोकेशन" : "Use GPS"}
@@ -223,29 +317,75 @@ function App() {
           {gpsStatus && <div style={{ fontSize: "0.76rem", color: "#475569", marginTop: 4 }}>{gpsStatus}</div>}
         </div>
 
-        <div>
-          <label htmlFor="ground-select">
-            {lang === "hi" ? "2. मैदान चुनें (14 दिल्ली-NCR मैदान)" : "2. Pick a cricket ground (14 Delhi-NCR venues)"}
+        <form onSubmit={handleSearchCity}>
+          <label htmlFor="city-search">
+            {lang === "hi" ? "या भारत का कोई भी शहर खोजें" : "Or search any city in India"}
           </label>
-          <select id="ground-select" value={selectedGround.id} onChange={(e) => setSelectedGroundId(e.target.value)}>
-            <optgroup label={`Nearest to ${activeLocation.label}`}>
-              {nearbyGrounds.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.name} ({g.distanceKm.toFixed(1)} km away)
-                </option>
+          <div className="search-row">
+            <input
+              id="city-search"
+              type="text"
+              placeholder="e.g. Indore, Surat, Shillong, Dehradun..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+            <button type="submit" className="gps-btn" disabled={searching}>
+              {searching ? "..." : "Search"}
+            </button>
+          </div>
+          {searchError && <div style={{ fontSize: "0.76rem", color: "#b91c1c", marginTop: 4 }}>{searchError}</div>}
+          {searchResults.length > 0 && (
+            <div className="search-results">
+              {searchResults.map((hit) => (
+                <button
+                  type="button"
+                  key={hit.id}
+                  className="search-chip"
+                  onClick={() => handlePickSearchedCity(hit)}
+                >
+                  {hit.name}{hit.admin1 ? `, ${hit.admin1}` : ""}
+                </button>
               ))}
-            </optgroup>
-            <optgroup label="All other Delhi-NCR grounds">
-              {PRACTICE_GROUNDS.filter((g) => !nearbyGrounds.some((n) => n.id === g.id)).map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.name} — {g.area}
-                </option>
-              ))}
-            </optgroup>
-          </select>
-        </div>
+            </div>
+          )}
+        </form>
 
-        {(activeLocation.outsideCore || selectedGround.outsideCore) && (
+        {!isGlobalCity && (
+          <div>
+            <label htmlFor="ground-select">
+              {lang === "hi" ? "2. मैदान चुनें (14 दिल्ली-NCR मैदान)" : "2. Pick a cricket ground (14 Delhi-NCR venues)"}
+            </label>
+            <select id="ground-select" value={selectedGround.id} onChange={(e) => setSelectedGroundId(e.target.value)}>
+              <optgroup label={`Nearest to ${activeLocation.label}`}>
+                {nearbyGrounds.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name} ({g.distanceKm.toFixed(1)} km away)
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="All other Delhi-NCR grounds">
+                {PRACTICE_GROUNDS.filter((g) => !nearbyGrounds.some((n) => n.id === g.id)).map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name} — {g.area}
+                  </option>
+                ))}
+              </optgroup>
+            </select>
+          </div>
+        )}
+
+        {usingGlobal && (
+          <div className="suggest-box">
+            <strong>Global Forecast Preview (CAMS):</strong> {activeLocation.label} is outside our trained Delhi-NCR 6-station zone, so we&apos;re showing the live global air-quality forecast (CAMS, ~45 km grid). Our custom LightGBM model remains untouched for Delhi-NCR.
+            <div>
+              <button type="button" className="back-btn" onClick={() => handleLocationChange("sonipat")}>
+                ← Back to Delhi-NCR (Local AI Model)
+              </button>
+            </div>
+          </div>
+        )}
+
+        {!usingGlobal && (activeLocation.outsideCore || selectedGround.outsideCore) && (
           <div className="suggest-box warn">
             <strong>Heads up:</strong> This venue is outside our 6-station core training zone (Sonipat–North/Central Delhi). Forecast fuses the 2 closest sensors — check the lower trust badge.
           </div>
@@ -296,7 +436,7 @@ function App() {
           <div className="skeleton" style={{ height: 220 }} />
         </>
       ) : !data || !(data.stations || []).length ? (
-        <div className="card">No monitoring stations found for this ground.</div>
+        <div className="card">No monitoring stations found for this location.</div>
       ) : view === "simple" ? (
         <SimpleDashboard
           data={data}

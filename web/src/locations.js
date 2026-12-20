@@ -37,6 +37,21 @@ export const NCR_LOCATIONS = [
   { id: "noida", label: "Noida (outside core zone)", group: "NCR", lat: 28.5355, lon: 77.3910, outsideCore: true },
 ];
 
+export const INDIA_CITIES = [
+  { id: "in_bengaluru", label: "Bengaluru", group: "Karnataka", lat: 12.9716, lon: 77.5946, isGlobal: true },
+  { id: "in_kochi", label: "Kochi", group: "Kerala", lat: 9.9312, lon: 76.2673, isGlobal: true },
+  { id: "in_chennai", label: "Chennai", group: "Tamil Nadu", lat: 13.0827, lon: 80.2707, isGlobal: true },
+  { id: "in_hyderabad", label: "Hyderabad", group: "Telangana", lat: 17.3850, lon: 78.4867, isGlobal: true },
+  { id: "in_pune", label: "Pune", group: "Maharashtra", lat: 18.5204, lon: 73.8567, isGlobal: true },
+  { id: "in_mumbai", label: "Mumbai", group: "Maharashtra", lat: 19.0760, lon: 72.8777, isGlobal: true },
+  { id: "in_goa", label: "Panaji (Goa)", group: "Goa", lat: 15.4909, lon: 73.8278, isGlobal: true },
+  { id: "in_ahmedabad", label: "Ahmedabad", group: "Gujarat", lat: 23.0225, lon: 72.5714, isGlobal: true },
+  { id: "in_jaipur", label: "Jaipur", group: "Rajasthan", lat: 26.9124, lon: 75.7873, isGlobal: true },
+  { id: "in_chandigarh", label: "Chandigarh", group: "Punjab / Haryana", lat: 30.7333, lon: 76.7794, isGlobal: true },
+  { id: "in_lucknow", label: "Lucknow", group: "Uttar Pradesh", lat: 26.8467, lon: 80.9462, isGlobal: true },
+  { id: "in_kolkata", label: "Kolkata", group: "West Bengal", lat: 22.5726, lon: 88.3639, isGlobal: true },
+];
+
 export function haversineKm(lat1, lon1, lat2, lon2) {
   const R = 6371.0088;
   const toRad = (d) => (d * Math.PI) / 180;

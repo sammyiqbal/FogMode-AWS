@@ -174,6 +174,67 @@ body {
   color: #78350f;
 }
 
+.search-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+}
+
+.search-row input {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  font-size: 0.92rem;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.search-results {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.search-chip {
+  min-height: 36px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mode-badge {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+.mode-badge.local { background: #dcfce7; color: #14532d; }
+.mode-badge.global { background: #dbeafe; color: #1e40af; }
+
+.back-btn {
+  min-height: 38px;
+  padding: 4px 12px;
+  border-radius: 8px;
+  border: 1px solid #0284c7;
+  background: #fff;
+  color: #0c4a6e;
+  font-weight: 700;
+  font-size: 0.82rem;
+  cursor: pointer;
+  margin-top: 6px;
+}
+
 .row-2 {
   display: grid;
   grid-template-columns: 1fr 1fr;
