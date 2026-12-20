@@ -2,6 +2,7 @@
 
 Forecasts hourly fine particles (PM2.5, µg/m³) for the next **48 hours** at 6 Delhi-NCR monitoring stations (anchored on **Sonipat, Haryana**) with **10th–50th–90th percentile uncertainty ranges**, **station freshness & distance weighting**, and a clear **Go / Light session / Avoid** practice recommendation for campus cricket captains.
 
+- **Live Web App (AWS Amplify):** `https://fogmode-aws.amplify.app`
 - **Live API Endpoint (`ap-south-1`):** `https://313bj7zjoc.execute-api.ap-south-1.amazonaws.com`
   - `GET /health`
   - `GET /stations`
