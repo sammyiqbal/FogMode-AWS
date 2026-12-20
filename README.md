@@ -1,104 +1,170 @@
-# Clear Air Window — PM2.5 Forecasting on AWS
+# Clear Air Window — Uncertainty-Aware 48-Hour PM2.5 Forecasting on AWS
 
-Forecasts hourly fine particles (PM2.5, µg/m³) for the next **48 hours** at 6 Delhi-NCR monitoring stations (anchored on **Sonipat, Haryana**) with **10th–50th–90th percentile uncertainty ranges**, **station freshness & distance weighting**, and a clear **Go / Light session / Avoid** practice recommendation for campus cricket captains.
+[![Live App](https://img.shields.io/badge/Live%20App-AWS%20Amplify-0f4c5c?style=flat-square)](https://fogmode-aws.amplify.app)
+[![IEEE Report](https://img.shields.io/badge/IEEE%20Report-PDF-b91c1c?style=flat-square)](reports/Clear_Air_Window_IEEE_Report.pdf)
+[![API](https://img.shields.io/badge/API%20Gateway-ap--south--1-ea580c?style=flat-square)](https://313bj7zjoc.execute-api.ap-south-1.amazonaws.com/health)
+[![Tests](https://img.shields.io/badge/pytest-17%20passing-15803d?style=flat-square)](tests/)
 
-- **Live Web App (AWS Amplify):** `https://fogmode-aws.amplify.app`
-- **Live API Endpoint (`ap-south-1`):** `https://313bj7zjoc.execute-api.ap-south-1.amazonaws.com`
-  - `GET /health`
-  - `GET /stations`
-  - `GET /forecast?ground=A&hours=2` (grounds: `A`, `B`, `C`)
-- **S3 Bucket (private):** `clear-air-window-sammyiqbal-972858649798` (`raw/`, `clean/`, `models/`)
-- **Active Model Version:** `2026-12-20` (`log1p` + L2-regularized LightGBM quantile; `models/current.json` pointer on S3)
-
----
-
-## Measured Results (Locked Held-Out Test Winter: Oct–Dec 2026)
-
-Strict chronological split — never shuffled; `target_ts_utc` never crosses split boundaries:
-- **Train:** `2025-02-01` → `2026-01-31` (`654,065` stacked rows)
-- **Validation:** `2026-02-01` → `2026-03-31` (`117,771` stacked rows)
-- **Test (locked):** `2026-10-01` → `2026-12-19` (`157,692` stacked rows)
-
-| Model | 6h MAE | 12h MAE | 24h MAE | 48h MAE | 12h Skill vs Persist | 24h Alert Recall (>120) | 24h 80% Cov |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Persistence | 56.10 | 69.48 | 45.65 | 56.34 | 0.000 | 0.763 | — |
-| Same hour yesterday | 45.38 | 45.50 | 45.65 | 56.34 | 0.345 | 0.763 | — |
-| CAMS global forecast | 56.77 | 56.89 | 57.05 | 57.31 | 0.181 | 0.451 | — |
-| Ridge Regression | 43.97 | 45.05 | 45.97 | 48.95 | 0.352 | 0.862 | — |
-| LightGBM (raw, `2026-12-19`) | 42.29 | 43.65 | 45.58 | 48.33 | 0.372 | 0.840 | 61.5% |
-| **LightGBM (`log1p`, active `2026-12-20`)** | **41.88** | **43.40** | **45.13** | **48.03** | **0.375** | **0.810** | **69.6%** |
-
-**Feature-Group Ablation @ 24h** (see [reports/ablation.md](reports/ablation.md) — positive Δ means dropping hurt accuracy):
-- **No neighbours:** `+3.84 µg/m³` (largest positive impact)
-- **No CAMS:** `+3.43 µg/m³`
-- **No freshness/quality:** `+3.13 µg/m³`
-- **No NASA FIRMS fires:** `+2.59 µg/m³` (80% coverage dropped `61.5%` → `55.7%`)
-- **No weather:** `-1.48 µg/m³` *(Feb–Mar spring validation vs Oct–Dec winter test temperature shift caused mild overfitting on absolute temperature and under-coverage; logged honestly as a key finding.)*
-
-Full reports: [data_report.md](reports/data_report.md) · [baselines.md](reports/baselines.md) · [results.md](reports/results.md) · [ablation.md](reports/ablation.md) · EDA plots in `reports/plots/`.
+> **Live Web App:** **https://fogmode-aws.amplify.app**  
+> **Live API (`ap-south-1`):** `https://313bj7zjoc.execute-api.ap-south-1.amazonaws.com` (`/health`, `/stations`, `/forecast?lat=...&lon=...&hours=2&day=today`)  
+> **Full IEEE-Format Paper:** **[reports/Clear_Air_Window_IEEE_Report.pdf](reports/Clear_Air_Window_IEEE_Report.pdf)** *(6 pages, two-column IEEE format)*
 
 ---
 
-## Architecture & AWS Services
+## 1. The Problem & Solution
 
-Three loops around one shared data store (**S3** for history/models, **DynamoDB** for fast recent lookups):
-- **Amazon S3** — private bucket, `raw/` → `STANDARD_IA` lifecycle after 60 days
-- **Amazon DynamoDB** — `caw_stations`, `caw_grounds`, `caw_readings` (TTL 45d), `caw_forecasts` (TTL 14d), `caw_recommendations` (TTL 14d)
-- **AWS Lambda** — `caw-api-forecast` (deployed live) + modular ingest/predict/recommend scripts
-- **Amazon API Gateway (HTTP API)** — `GET /forecast`, `GET /stations`, `GET /health`, throttled at 10 req/s
-- **AWS Systems Manager Parameter Store** — `SecureString` keys (`/clear-air-window/openaq-api-key`, `/clear-air-window/firms-map-key`)
-- **Amazon CloudWatch** — `ClearAirWindow/data_age_minutes` custom metric + alarms (`>180 min`, Lambda errors)
-- **Amazon SageMaker AI** — `src/training/train.py` + `src/training/launch_sagemaker.py` (CPU `ml.m5.large` script mode)
-- **AWS Amplify Hosting** — `amplify.yml` ready for React + Vite mobile-first UI in `web/`
-- **AWS IAM** — least-privilege roles (`caw-api-forecast-role`, `caw-sagemaker-training-role`)
+Every winter morning in **Delhi-NCR** (Sonipat, Haryana & Delhi), college cricket captains must decide whether to hold outdoor practice between **5:00 AM and 7:00 PM IST**. Existing air-quality apps fail this real-world decision in three ways:
+
+1. **No forward forecast:** They show only *current* readings — no way to know if 4:00 PM will be dramatically cleaner than 6:00 AM.
+2. **No trust or uncertainty score:** A 6-hour-old monitor 20 km away looks identical to a fresh sensor 1 km from the ground, and predictions lack low–median–high ranges.
+3. **Numbers without a decision:** Raw PM2.5 numbers don't answer *"Which ground? Which hour? Should we play normally, go light, or move indoors?"*
+
+**Clear Air Window** solves this with three serverless layers on AWS:
+- **Ingestion & QA/QC:** Pulls hourly PM2.5 from 6 real Delhi-NCR stations (OpenAQ S3 + API v3), weather reanalysis & *as-issued* historical forecasts (Open-Meteo), CAMS global air quality, and satellite fire hotspots (NASA FIRMS VIIRS — **100,730 detections**), applying DataMeet/CEEW cleaning rules and strict UTC alignment.
+- **Uncertainty-Aware ML Forecasting:** Stacked-horizon **`log1p`-transformed LightGBM quantile models** (`q10`, `q50`, `q90`) predict PM2.5 for the next **48 hours** with zero lookahead leakage.
+- **Freshness-Weighted Decision Layer & Dual UI:** Exponentially weights nearby stations by age & distance (`wᵢ = exp(−age/3h) × exp(−dist/10 km)`), scores practice slots (`S = q50 + 0.5 × (q90 − q50)`), and serves **two responsive dashboards**: a jargon-free **Simple View** (for captains/friends) and an in-depth **Tech Details** view (for judges/engineers).
 
 ---
 
-## Running Locally & Deploying
+## 2. System Architecture & Data Flow
+
+![Clear Air Window Serverless AWS Architecture](reports/plots/architecture_diagram.png)
+
+Three automated loops operate around **one shared data store** (`Amazon S3` for bulk history/models + `Amazon DynamoDB` for fast recent lookups with TTL):
+1. **Hourly loop:** Ingest → QA/QC → Build features → Predict `q10/q50/q90` → Fuse stations → Recommend `Go / Light / Avoid` → Serve via API Gateway & Amplify.
+2. **Daily loop:** `backfill_actuals` joins yesterday's issued forecasts against newly arrived actuals for drift monitoring.
+3. **Weekly loop:** SageMaker AI CPU training job (`ml.m5.large`, script mode) retrains and promotes `models/current.json` only if validation error improves.
+
+```mermaid
+flowchart LR
+  A["OpenAQ + Open-Meteo\n+ CAMS + NASA FIRMS"] --> B["QA/QC Filters\n(<0, ≥999, >3h zero, ≥6h stuck)"]
+  B --> C["S3 (history/models)\n+ DynamoDB (TTL tables)"]
+  C --> D["LightGBM log1p Quantile\n(q10, q50, q90 · 71 features)"]
+  D --> E["Freshness × Distance Fusion\n& Slot Scoring (5 AM–7 PM IST)"]
+  E --> F["API Gateway + Lambda\n(14 NCR grounds + All-India CAMS)"]
+  F --> G["AWS Amplify Hosting\n(Simple View + Tech Details)"]
+```
+
+### AWS Services Used (`ap-south-1`, tagged `project=clear-air-window`)
+- **Amazon S3** (private, `raw/` → `STANDARD_IA` lifecycle after 60d): `clear-air-window-sammyiqbal-972858649798`
+- **Amazon DynamoDB** (on-demand + TTL): `caw_stations`, `caw_grounds`, `caw_readings` (45d), `caw_forecasts` (14d), `caw_recommendations` (14d)
+- **AWS Lambda**: `caw-api-forecast` (live dynamic `lat/lon` 6-station fusion + all-India CAMS fallback)
+- **Amazon API Gateway (HTTP API)**: `GET /health`, `GET /stations`, `GET /forecast` (throttled at 10 req/s)
+- **AWS Amplify Hosting**: Auto-deployed from GitHub `main` (`https://fogmode-aws.amplify.app`)
+- **AWS Systems Manager Parameter Store**: `SecureString` secrets (`/clear-air-window/openaq-api-key`, `/clear-air-window/firms-map-key`)
+- **Amazon CloudWatch**: `ClearAirWindow/data_age_minutes` custom metric + alarms (`>180 min`, Lambda errors)
+- **Amazon SageMaker AI**: Script-mode training entry point (`src/training/train.py`, `launch_sagemaker.py` for CPU `ml.m5.large`)
+- **AWS IAM**: Least-privilege roles (`caw-api-forecast-role`, `caw-sagemaker-training-role`)
+
+---
+
+## 3. Dataset & Quality Filtering
+
+- **Coverage window:** `2025-02-01` → `2026-12-19` (**98,862 clean hourly rows**, zero duplicate `(station_id, ts_utc)` pairs; continuous window chosen after discovering a real 2023–24 OpenAQ CPCB archive gap).
+- **Strict chronological split** (zero shuffling, zero `t+h` boundary crossing):
+  - **Train:** `2025-02-01` → `2026-01-31` (`654,065` stacked rows)
+  - **Validation:** `2026-02-01` → `2026-03-31` (`117,771` stacked rows)
+  - **Test (locked held-out winter):** `2026-10-01` → `2026-12-19` (`157,692` stacked rows)
+- **6 Real Stations:** `S1` Murthal/Sonipat (HSPCB), `S2` Narela & `S3` Alipur (DPCC, 5.0 km apart), `S4` DTU & `S5` Rohini (CPCB/DPCC, 2.1 km apart), `S6` New Delhi – US Embassy (AirNow reference monitor).
+- **Faults caught automatically:** 364 zero-run hours on `S1`, 228 on `S4`, 57 stuck-sensor hours on `S3`, 41 on `S5`, 12 values ≥999, 7 negative readings on `S6`. See [reports/data_report.md](reports/data_report.md).
+
+---
+
+## 4. Comprehensive Evaluation Metrics (Locked Test Winter: Oct–Dec 2026)
+
+Binary high-smog alert threshold: **`PM2.5 > 120 µg/m³`**.  
+3-class practice verdict: **`Go` (`≤60`)**, **`Light session` (`61–120`)**, **`Avoid` (`>120`)**.  
+Full metrics JSON/Markdown: [reports/full_metrics.md](reports/full_metrics.md) · [reports/full_metrics.json](reports/full_metrics.json).
+
+### A. All Models Compared @ 24-Hour Horizon
+
+| Model | MAE (µg/m³) | RMSE | R² | MAPE % | Skill vs Persist | Alert Acc | Precision | Recall | F1-Score | ROC-AUC | Verdict Macro-F1 | Cov80 | Pinball |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Persistence** | 45.65 | 67.28 | 0.435 | 46.8% | +0.000 | 0.799 | 0.790 | 0.763 | 0.777 | 0.865 | 0.620 | — | — |
+| **Same hour yesterday** | 45.65 | 67.28 | 0.435 | 46.8% | +0.000 | 0.799 | 0.790 | 0.763 | 0.777 | 0.865 | 0.620 | — | — |
+| **CAMS global forecast** | 57.05 | 84.81 | 0.100 | 44.4% | −0.250 | 0.686 | 0.759 | 0.451 | 0.566 | 0.798 | 0.512 | — | — |
+| **Ridge Regression** | 45.97 | 63.99 | 0.488 | 50.5% | −0.007 | 0.778 | 0.710 | 0.862 | 0.779 | 0.870 | 0.564 | — | — |
+| **LightGBM (raw, v1)** | 45.58 | 62.84 | 0.506 | 48.1% | +0.001 | 0.785 | 0.727 | 0.840 | 0.780 | 0.873 | 0.577 | 61.5% | 14.78 |
+| **LightGBM (`log1p`, active)** | **45.13** | 63.66 | 0.493 | **44.2%** | **+0.011** | 0.791 | 0.749 | 0.810 | 0.778 | **0.876** | 0.594 | **69.6%** | **14.33** |
+
+### B. Active Model (`LightGBM log1p`, `2026-12-20`) Across All Horizons
+
+| Horizon | N | MAE | RMSE | R² | Bias | Skill | Exact Band | Within 1 Band | Precision | Recall | F1-Score | ROC-AUC | Verdict Acc | Verdict Macro-F1 | Cov80 | Pinball |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **6h** | 9,938 | **41.88** | 60.53 | 0.541 | +4.02 | +0.253 | 0.471 | 0.869 | 0.761 | 0.848 | **0.802** | **0.897** | 0.662 | 0.623 | 72.9% | 13.40 |
+| **12h** | 9,908 | **43.40** | 61.88 | 0.520 | +4.63 | **+0.375** | 0.454 | 0.860 | 0.748 | 0.829 | **0.786** | **0.886** | 0.645 | 0.606 | 71.9% | 13.83 |
+| **24h** | 9,853 | **45.13** | 63.66 | 0.493 | +5.47 | +0.011 | 0.437 | 0.847 | 0.749 | 0.810 | **0.778** | **0.876** | 0.634 | 0.594 | 69.6% | 14.33 |
+| **48h** | 9,785 | **48.03** | 67.56 | 0.431 | +7.67 | +0.147 | 0.408 | 0.822 | 0.718 | 0.756 | **0.737** | **0.848** | 0.598 | 0.561 | 67.9% | 15.29 |
+
+**Key Takeaways:**
+- Beats Persistence at **all 4 horizons** (**−37.5% at 12h**, **−25.3% at 6h**, **−14.7% at 48h**).
+- Beats CAMS global forecast by **−20.9% MAE at 24h**, boosts **R² 0.100 → 0.493**, and nearly doubles severe-smog recall (**0.810 vs 0.451**, F1 **0.778 vs 0.566**).
+- Safety check: only **1.9%** of actual `Avoid (>120)` hours are ever misclassified as `Go (≤60)` at 24h.
+
+---
+
+## 5. Data & Model Insight Plots
+
+### Model Error & High-Smog Alert Classification
+| MAE Across Horizons | Precision, Recall, F1 & ROC-AUC @ 24h |
+|---|---|
+| ![Model Comparison MAE](reports/plots/model_comparison_mae.png) | ![Classification Metrics](reports/plots/classification_f1_roc.png) |
+
+### 7-Day Real Forecast vs Observed (DTU New Delhi, Held-Out Test)
+![7-day Forecast vs Actual](reports/plots/forecast_vs_actual_sample.png)
+
+### NASA FIRMS Stubble-Burning Hotspots vs Delhi-NCR PM2.5
+![Fires vs PM2.5](reports/plots/fires_vs_pm25.png)
+
+### Feature Importance & Feature-Group Ablation Study
+| Top 15 Features by Split Gain | Feature-Group Ablation (Δ MAE @ 24h) |
+|---|---|
+| ![Feature Importance](reports/plots/feature_importance_top15.png) | ![Ablation Delta](reports/plots/ablation_delta_24h.png) |
+
+### Uncertainty Calibration & Verdict Confusion Matrix
+![Calibration and Confusion Matrix](reports/plots/calibration_and_confusion.png)
+
+### Error Breakdown by Station & Hour of Day (IST)
+![Error Breakdown](reports/plots/error_breakdown.png)
+
+### Exploratory Data Analysis (Diurnal, Monthly & Cross-Station Lag)
+| PM2.5 by Hour of Day (IST) | PM2.5 by Month | Cross-Station Lag Correlation |
+|---|---|---|
+| ![Hourly IST](reports/plots/pm25_by_hour_ist.png) | ![Monthly](reports/plots/pm25_by_month.png) | ![Lag Corr](reports/plots/station_lag_correlations.png) |
+
+---
+
+## 6. Reproduce Locally
 
 ```bash
-# 1. Setup
+# 1. Setup environment
 python3.11 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env   # fill OPENAQ_API_KEY, FIRMS_MAP_KEY, S3_BUCKET
+cp .env.example .env   # add OPENAQ_API_KEY, FIRMS_MAP_KEY, S3_BUCKET
 
-# 2. Run unit tests (includes zero-lookahead leakage test)
+# 2. Run all unit tests (includes zero-lookahead leakage test)
 pytest -v
 
-# 3. Reproduce full data + ML pipeline
+# 3. Full data + ML pipeline
 python src/ingest/ingest_history.py --start-date 2025-02-01 --end-date 2026-12-19
 python src/ingest/clean_join.py
 python src/training/train_baselines.py
 python src/training/run_experiments.py
+python src/training/train.py --train data/clean/train --val data/clean/val --model_dir models/2026-12-20 --log_target
+python src/training/generate_reports_and_plots.py
 
-# 4. Run live forecast cycle into DynamoDB
-python src/inference/predict.py --model-dir models/2026-12-19
-
-# 5. Launch managed SageMaker CPU training job (optional, bills per training minute)
-python src/training/launch_sagemaker.py
-
-# 6. Build frontend locally
-cd web && npm ci && npm run build
+# 4. Refresh live DynamoDB forecasts & run frontend locally
+python src/inference/predict.py --model-dir models/2026-12-20
+cd web && npm ci && npm run dev
 ```
-
-### Connect AWS Amplify Hosting
-1. In AWS Console → **AWS Amplify** → **Create new app** → **GitHub** → select `sammyiqbal/FogMode-AWS` (`main`).
-2. Amplify automatically detects `amplify.yml` (monorepo `appRoot: web`).
-3. Add environment variable: `VITE_API_URL` = `https://313bj7zjoc.execute-api.ap-south-1.amazonaws.com`
-4. Deploy — you get a live HTTPS phone-ready URL.
 
 ---
 
-## Important Caveats
+## 7. Honest Caveats & Credits
 
-- **Not medical advice:** Practice verdicts (`Go`, `Light session`, `Avoid`) are design choices sitting on CPCB PM2.5 bands.
-- **Hourly band approximation:** CPCB AQI bands are officially defined for 24-hour averages; using them hour by hour is an approximation.
-- **Quantile averaging approximation:** Averaging station quantiles to produce a ground forecast is an approximation.
-- **Provisional live feeds:** Live CPCB-sourced readings via OpenAQ are uncensored and treated as provisional after automated quality filtering (`<0`, `>=999`, `>3h` zero runs, `>=6h` stuck sensor).
-
-## Data Credits
-
-- **OpenAQ** and its contributing data providers (station PM2.5 history & live readings)
-- **Open-Meteo** (Historical Weather, Historical Forecast, Live Forecast — CC BY 4.0)
-- **CAMS / Open-Meteo Air Quality** (global PM2.5 baseline & feature)
-- **NASA FIRMS** (VIIRS satellite fire hotspots — 100,730 detections across Punjab/Haryana/Delhi)
+- **Not medical advice:** Practice verdicts (`Safe to Play` / `Play Light` / `Skip Outdoor`) are design choices sitting on CPCB PM2.5 bands.
+- **Hourly band approximation:** Official CPCB AQI bands are defined for 24-hour averages; applying them hourly is an approximation.
+- **Quantile averaging approximation:** Averaging station quantiles during spatial fusion approximates the true mixture quantile.
+- **Provisional live readings:** Live CPCB-sourced feeds via OpenAQ are uncensored and treated as provisional after QA/QC filtering.
+- **Calibration note:** `log1p` improved 24h test coverage from `61.5%` → `69.6%` (`72.9%` at 6h); the remaining gap to 80% stems from spring validation (`y_p90=155`) vs winter test (`y_p90=253`) regime shift.
+- **Data credits:** **OpenAQ** and its providers · **Open-Meteo** (Historical Weather, Historical Forecast, Forecast — CC BY 4.0) · **CAMS / Open-Meteo Air Quality** · **NASA FIRMS** (VIIRS satellite fire hotspots).

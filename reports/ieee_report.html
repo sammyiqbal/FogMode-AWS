@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Clear Air Window: Uncertainty-Aware 48-Hour PM2.5 Forecasting and Decision System on AWS</title>
+<style>
+  @page {
+    size: letter;
+    margin: 0.52in 0.52in 0.54in 0.52in;
+    @bottom-center {
+      content: counter(page);
+      font-family: "Times New Roman", Times, serif;
+      font-size: 8.5pt;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "Times New Roman", Times, Georgia, serif;
+    font-size: 8.75pt;
+    line-height: 1.29;
+    color: #111;
+    margin: 0;
+  }
+  .header-block {
+    text-align: center;
+    margin-bottom: 14pt;
+    padding-bottom: 8pt;
+    border-bottom: 1px solid #bbb;
+  }
+  h1.title {
+    font-size: 19pt;
+    font-weight: normal;
+    line-height: 1.18;
+    margin: 0 0 8pt;
+  }
+  .authors {
+    font-size: 10pt;
+    margin: 0 0 2pt;
+  }
+  .affil {
+    font-size: 8.8pt;
+    font-style: italic;
+    color: #333;
+    margin: 0;
+  }
+  .columns {
+    column-count: 2;
+    column-gap: 0.24in;
+    text-align: justify;
+    hyphens: auto;
+  }
+  .abstract {
+    font-size: 8.4pt;
+    line-height: 1.28;
+    margin-bottom: 8pt;
+    text-align: justify;
+  }
+  .abstract strong { font-style: italic; }
+  h2 {
+    font-size: 9.8pt;
+    font-weight: bold;
+    text-transform: uppercase;
+    text-align: center;
+    letter-spacing: 0.03em;
+    margin: 10pt 0 4pt;
+    break-after: avoid;
+  }
+  h3 {
+    font-size: 9pt;
+    font-weight: bold;
+    font-style: italic;
+    margin: 7pt 0 2pt;
+    break-after: avoid;
+  }
+  p {
+    margin: 0 0 5pt;
+    text-indent: 1em;
+  }
+  p.noindent { text-indent: 0; }
+  .eq {
+    text-align: center;
+    font-style: italic;
+    margin: 5pt 0;
+    font-size: 8.8pt;
+    text-indent: 0;
+    break-inside: avoid;
+  }
+  .eq span.eqnum {
+    float: right;
+    font-style: normal;
+  }
+  figure {
+    margin: 7pt 0;
+    text-align: center;
+    break-inside: avoid;
+  }
+  figure.full-width {
+    column-span: all;
+    margin: 8pt 0 10pt;
+    padding: 4pt;
+    border: 0.6pt solid #ddd;
+    background: #fff;
+  }
+  figure img {
+    max-width: 100%;
+    height: auto;
+    display: block;
+    margin: 0 auto;
+  }
+  figcaption {
+    font-size: 7.6pt;
+    line-height: 1.25;
+    text-align: left;
+    margin-top: 3pt;
+    color: #222;
+  }
+  .tbl-wrap {
+    margin: 7pt 0;
+    break-inside: avoid;
+  }
+  .tbl-wrap.full-width {
+    column-span: all;
+    margin: 9pt 0;
+  }
+  .tbl-title {
+    font-size: 7.8pt;
+    text-transform: uppercase;
+    text-align: center;
+    letter-spacing: 0.03em;
+    margin-bottom: 3pt;
+    font-weight: bold;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 7.1pt;
+    line-height: 1.22;
+  }
+  th, td {
+    padding: 2.8pt 3pt;
+    border-bottom: 0.5pt solid #ccc;
+    text-align: right;
+  }
+  th {
+    border-top: 1.1pt solid #111;
+    border-bottom: 0.8pt solid #111;
+    font-weight: bold;
+    background: #f5f5f5;
+  }
+  td:first-child, th:first-child { text-align: left; }
+  tr.active-row { background: #e8f3f5; font-weight: bold; }
+  tr.last-row td { border-bottom: 1.1pt solid #111; }
+  ul.refs {
+    list-style: none;
+    padding-left: 0;
+    margin: 3pt 0 0;
+    font-size: 7.7pt;
+    line-height: 1.25;
+  }
+  ul.refs li {
+    margin-bottom: 3pt;
+    padding-left: 1.7em;
+    text-indent: -1.7em;
+  }
+  ul.compact {
+    margin: 2pt 0 5pt;
+    padding-left: 1.2em;
+    font-size: 8.6pt;
+  }
+  ul.compact li { margin-bottom: 2pt; }
+</style>
+</head>
+<body>
+
+<div class="header-block">
+  <h1 class="title">Clear Air Window: Uncertainty-Aware 48-Hour PM2.5 Forecasting and Practice Decision System on AWS</h1>
+  <p class="authors">Saman Iqbal Ansari</p>
+  <p class="affil">Sonipat, Haryana, India · Project Repository: github.com/sammyiqbal/FogMode-AWS · Live App: fogmode-aws.amplify.app</p>
+</div>
+
+<div class="columns">
+
+<div class="abstract">
+  <strong>Abstract—</strong>Winter particulate pollution (PM2.5) across Delhi-NCR routinely swings between moderate afternoon conditions and severe morning/evening smog within a single day. Existing consumer air quality applications display only a current, single-station reading that is frequently delayed and far from the user's location, offering neither forward forecasts nor uncertainty estimates nor actionable scheduling advice. This paper presents <em>Clear Air Window</em>, an end-to-end serverless machine learning system deployed on Amazon Web Services (AWS) that forecasts hourly PM2.5 for the next 48 hours as calibrated 10th–50th–90th percentile intervals, fuses nearby monitoring stations using exponential freshness and distance decay, and translates predictions into plain-language outdoor cricket practice recommendations (<em>Go</em>, <em>Light session</em>, or <em>Avoid</em>). Using 253,068 raw OpenAQ station observations, Open-Meteo reanalysis and archived forecasts, CAMS global air quality forecasts, and 100,730 NASA FIRMS VIIRS satellite fire detections across six Delhi-NCR stations (February 2025–December 2026), we construct a strictly leakage-free dataset of 98,862 hourly rows and 71 engineered features. On a locked held-out winter test set (October–December 2026, 157,692 stacked horizon samples), our <code>log1p</code>-transformed, L2-regularized LightGBM quantile model achieves mean absolute errors (MAE) of 41.88, 43.40, 45.13, and 48.03 &micro;g/m<sup>3</sup> at 6, 12, 24, and 48 hours ahead—outperforming Persistence by 37.5% at 12 hours and 14.7% at 48 hours, and outperforming the global CAMS forecast by 20.9% at 24 hours while nearly doubling high-smog alert recall (0.810 vs. 0.451) and achieving 0.876 ROC-AUC and 0.778 F1-score for PM2.5 &gt; 120 &micro;g/m<sup>3</sup>. A dual-dashboard React application hosted on AWS Amplify provides both a jargon-free planner across 14 Delhi-NCR grounds (with live CAMS fallback across all of India) and a technical telemetry view for ML auditing.
+</div>
+
+<p class="noindent" style="font-size:8.2pt;margin-bottom:6pt;"><strong><em>Index Terms—</em></strong>PM2.5 forecasting, quantile regression, LightGBM, uncertainty calibration, serverless AWS architecture, sensor freshness weighting, environmental decision support.</p>
+
+<h2>I. Introduction</h2>
+<p>During the October–March winter season, the Delhi National Capital Region (Delhi-NCR) experiences severe episodic spikes in fine particulate matter (PM2.5, aerodynamic diameter &le; 2.5 &micro;m) driven by shallow planetary boundary layers, low wind speeds, post-harvest agricultural stubble burning in Punjab and Haryana, and festive emissions. For a college cricket captain in Sonipat or North Delhi who must schedule outdoor training between 05:00 and 19:00 IST, the practical question is not merely what the air quality is <em>now</em>, but whether 06:00 or 16:00 offers a safer window, which nearby ground is cleanest, and how trustworthy the sensor reading behind that advice actually is.</p>
+<p>Current public AQI applications fail this decision moment in three ways: (1) they display <em>current</em> or lagged point values rather than 48-hour forward forecasts; (2) they omit uncertainty bounds and sensor freshness, treating a 6-hour-old monitor 20 km away identically to a fresh local sensor; and (3) they surface raw numbers without turning them into an interpretable action.</p>
+<p><em>Clear Air Window</em> addresses these gaps through a three-layer serverless system built on AWS: automated multi-source ingestion with data quality filtering, uncertainty-aware quantile forecasting with LightGBM, and a decision layer combining freshness-weighted spatial fusion with plain-language practice verdicts. The key contributions of this work are:</p>
+<ul class="compact">
+  <li>A reproducible, strictly leakage-free multi-source pipeline integrating OpenAQ, Open-Meteo reanalysis and <em>as-issued</em> historical forecasts, CAMS, and 100,730 NASA FIRMS fire hotspots across six Delhi-NCR stations.</li>
+  <li>A <code>log1p</code>-transformed, L2-regularized stacked-horizon quantile LightGBM architecture evaluated rigorously across regression (MAE, RMSE, R<sup>2</sup>, MAPE, Pinball loss), uncertainty calibration, and classification metrics (Precision, Recall, F1, ROC-AUC).</li>
+  <li>An exponential freshness-and-distance weighting scheme for station-to-ground fusion that improves both 24-hour forecast accuracy (+3.13 &micro;g/m<sup>3</sup> ablation gain) and user trust transparency.</li>
+  <li>A live, low-cost serverless deployment on AWS (S3, DynamoDB, Lambda, API Gateway, SSM, CloudWatch, Amplify Hosting, and SageMaker-ready script mode) featuring a dual-dashboard interface (<em>Simple View</em> and <em>Tech Details</em>) and honest global CAMS fallback for all of India.</li>
+</ul>
+
+<h2>II. Related Work &amp; Problem Formulation</h2>
+<p>Operational global air-quality models such as the Copernicus Atmosphere Monitoring Service (CAMS) simulate atmospheric chemistry on ~45 km grids outside Europe, capturing synoptic trends but frequently smoothing out hyper-local winter smog spikes and street-level inversions [1]. Conversely, purely autoregressive heuristics (persistence and diurnal lag baselines) exploit short-term autocorrelation but cannot anticipate boundary-layer deepening, wind shifts, or regional fire plumes 12–48 hours ahead.</p>
+<p>We formulate forecasting as a multi-horizon probabilistic regression task. Given information available strictly at issue time <em>t</em> for station <em>s</em>, the goal is to predict the conditional quantiles <em>q</em> &isin; {0.10, 0.50, 0.90} of PM2.5 at future time <em>t</em> + <em>h</em> for <em>h</em> = 1, &hellip;, 48 hours. Rather than training 48 separate models per quantile, we use a stacked-horizon formulation where horizon <em>h</em> is an explicit input feature, requiring only three LightGBM models total. During training, every third horizon (<em>h</em> &isin; {3, 6, &hellip;, 48}) is sampled to control dataset volume; at inference, all 48 hourly horizons are queried. Each quantile model minimizes the pinball loss:</p>
+<p class="eq">L<sub>q</sub>(y, &ycirc;) = max(q(y &minus; &ycirc;), (q &minus; 1)(y &minus; &ycirc;)) <span class="eqnum">(1)</span></p>
+<p class="noindent">At inference, independently predicted quantiles are sorted ascending to eliminate quantile crossing and clamped non-negative.</p>
+
+<figure class="full-width">
+  <img src="plots/architecture_diagram.png" alt="Clear Air Window AWS Serverless Architecture" />
+  <figcaption><strong>Fig. 1.</strong> End-to-end serverless AWS architecture in <code>ap-south-1</code> (Mumbai). Five stages operate around a shared storage core (private Amazon S3 for bulk history/models and Amazon DynamoDB for low-latency operational tables with TTL expiration), supporting hourly inference, daily drift evaluation, and weekly SageMaker retraining.</figcaption>
+</figure>
+
+<h2>III. System Architecture on AWS</h2>
+<p>Fig. 1 illustrates the serverless-first design deployed in <code>ap-south-1</code> (Mumbai) with tag <code>project=clear-air-window</code>. Key architectural choices minimize idle cost while preserving full ML lifecycle rigor:</p>
+<ul class="compact">
+  <li><strong>Storage Split:</strong> Private Amazon S3 stores immutable raw snapshots (transitioned to Infrequent Access after 60 days), cleaned Parquet datasets, train/val/test channels, and versioned model artifacts (<code>models/2026-12-20/</code> plus pointer <code>models/current.json</code>). Five on-demand DynamoDB tables store the recent window: <code>caw_stations</code>, <code>caw_grounds</code>, <code>caw_readings</code> (45-day TTL), <code>caw_forecasts</code> (14-day TTL), and <code>caw_recommendations</code> (14-day TTL).</li>
+  <li><strong>Train on SageMaker, Predict via Lambda:</strong> <code>src/training/train.py</code> runs identically locally and in SageMaker AI script mode (CPU <code>ml.m5.large</code>, zero GPU cost). Because 48 hourly forecasts for six stations is a lightweight workload, serving avoids always-on endpoint fees.</li>
+  <li><strong>Serving API &amp; Dynamic Fusion:</strong> Amazon API Gateway (HTTP API, throttled at 10 req/s) fronts the self-contained <code>caw-api-forecast</code> Lambda, supporting both precomputed grounds (<code>A/B/C</code>) and dynamic <code>(lat, lon)</code> fusion across all six stations (S1–S6) within 45 km, with live CAMS fallback beyond 45 km.</li>
+  <li><strong>Security &amp; Observability:</strong> API keys live solely in AWS Systems Manager Parameter Store (<code>SecureString</code>); IAM roles follow least privilege; CloudWatch tracks <code>ClearAirWindow/data_age_minutes</code> with alarms at &gt;180 min and repeated Lambda errors.</li>
+</ul>
+
+<h2>IV. Data Sources, Quality Control &amp; Features</h2>
+<h3>A. Station Selection &amp; Multi-Source Ingestion</h3>
+<p>Discovery via OpenAQ API v3 (<code>parameters_id=2</code>) around four Delhi-NCR anchors (Sonipat, Delhi North, Gurugram, Noida) identified 123 PM2.5 locations, 53 of which were active through late 2026. Archival inspection revealed a real-world 2023–2024 gap for CPCB stations on OpenAQ S3 and API v3, whereas continuous multi-station data spans February 2025 through December 2026 (two winter smog seasons). Six stations were selected for spatial diversity: S1 Murthal/Sonipat (HSPCB, 5.8 km from Sonipat), close pair S2 Narela &amp; S3 Alipur (DPCC, 5.0 km apart), tight mid-distance pair S4 DTU &amp; S5 Rohini (CPCB/DPCC, 2.1 km apart), and far reference-grade monitor S6 New Delhi–US Embassy (AirNow, 46.3 km from S1).</p>
+<p>We combined five public data sources: (1) OpenAQ S3 archive + v3 API gap fill (253,068 raw readings); (2) Open-Meteo Historical Weather reanalysis (ERA5/IFS) for time-<em>t</em> observations; (3) Open-Meteo <em>Historical Forecast</em> API (as-issued past forecasts) for target-time <em>t+h</em> weather—crucial to avoid leakage from overly accurate reanalysis; (4) Open-Meteo CAMS Air Quality (monthly pulls); and (5) NASA FIRMS VIIRS satellite fire detections across Punjab, Haryana, and Delhi (73–79&deg;E, 27–32&deg;N) in 5-day chunks (<code>_SP</code> archive + <code>_NRT</code> recent), capturing 100,730 hotspots.</p>
+
+<div class="tbl-wrap">
+  <div class="tbl-title">Table I. Station Coverage &amp; Automated QA/QC Filter Counts</div>
+  <table>
+    <thead>
+      <tr><th>ID</th><th>Station Name</th><th>Valid Hrs</th><th>Miss %</th><th>&lt;0</th><th>&ge;999</th><th>Zero&gt;3h</th><th>Stuck</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>S1</td><td>Murthal, Sonipat (HSPCB)</td><td>7,966</td><td>51.7%</td><td>0</td><td>0</td><td>364</td><td>0</td></tr>
+      <tr><td>S2</td><td>Narela, Delhi (DPCC)</td><td>14,656</td><td>11.1%</td><td>0</td><td>0</td><td>0</td><td>0</td></tr>
+      <tr><td>S3</td><td>Alipur, Delhi (DPCC)</td><td>14,018</td><td>14.9%</td><td>0</td><td>1</td><td>0</td><td>57</td></tr>
+      <tr><td>S4</td><td>DTU, New Delhi (CPCB)</td><td>14,459</td><td>12.2%</td><td>0</td><td>8</td><td>228</td><td>0</td></tr>
+      <tr><td>S5</td><td>Rohini, Delhi (DPCC)</td><td>14,616</td><td>11.3%</td><td>0</td><td>3</td><td>0</td><td>41</td></tr>
+      <tr class="last-row"><td>S6</td><td>US Embassy (AirNow)</td><td>15,498</td><td>5.9%</td><td>7</td><td>0</td><td>0</td><td>0</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<h3>B. Data Cleaning &amp; UTC Enforcement</h3>
+<p>All timestamps are enforced in UTC internally and converted to IST (UTC+05:30) exclusively at display. Because live CPCB-sourced readings are uncensored [2], DataMeet community QA/QC heuristics [3] were applied before resampling to a strict hourly grid (16,477 hours &times; 6 stations = 98,862 rows, zero duplicates): drop values &lt;0, values &ge;999, zero runs &gt;3 consecutive hours, and stuck identical runs &ge;6 consecutive hours. Table I confirms real sensor faults caught across five of six stations, notably 364 zero-run hours on S1 and 228 on S4.</p>
+
+<h3>C. Feature Engineering &amp; Leakage Guardrails</h3>
+<p>Seventy-one features span eight domain groups: (1) <em>PM2.5 history</em> (lags 1–48h, rolling mean/max/std 3–24h, 1h &amp; 3h diffs); (2) <em>calendar</em> (IST hour/month sin-cos, day-of-week, weekend, Diwali-week flag); (3) <em>time-t weather</em> (temperature, RH, dew point, fog proxy <em>T &minus; T<sub>d</sub></em>, wind <em>u/v</em> components, 24h pressure change, 24h rain, cloud cover); (4) <em>target-time forecast weather</em> (same variables plus boundary layer height and visibility from Historical Forecast API); (5) <em>fires</em> (1-, 3-, and 7-day regional counts and FRP shifted &ge;1 day backward to prevent intra-day leakage); (6) <em>CAMS PM2.5</em> at <em>t+h</em>; (7) <em>neighbour features</em> (nearest-3 mean at <em>t, t&minus;3h, t&minus;6h</em> plus cosine-weighted upwind PM2.5); and (8) <em>data quality/freshness</em> (hours since last valid reading, missing hours in last 24h, exponential freshness weight).</p>
+<p>An automated unit test (<code>tests/test_features.py</code>) corrupts all rows strictly after a cutoff time <em>t</em> and asserts bit-for-bit equality of all features at &le;<em>t</em>. Chronological splits enforce zero boundary crossing for <em>t+h</em>: Train (Feb 2025–Jan 2026, 654,065 stacked rows), Validation (Feb–Mar 2026, 117,771 rows), and locked Test Winter (Oct–Dec 2026, 157,692 rows).</p>
+
+<h2>V. Experimental Results &amp; Evaluation</h2>
+<p>We compare six models on the identical locked winter test set: Persistence, Same-hour-yesterday, CAMS global forecast, Ridge Regression (median imputer + scaler fit strictly on train), raw LightGBM quantile (<code>2026-12-19</code>), and our upgraded <strong><code>log1p</code>-transformed, L2-regularized LightGBM quantile model</strong> (<code>2026-12-20</code>, active in production). Because PM2.5 errors scale multiplicatively with concentration, predicting <code>log1p(PM2.5)</code> and transforming via <code>expm1</code> addresses heteroscedasticity across spring validation (<em>y</em><sub>p90</sub>=155 &micro;g/m<sup>3</sup>) and winter test (<em>y</em><sub>p90</sub>=253 &micro;g/m<sup>3</sup>).</p>
+
+<div class="tbl-wrap full-width">
+  <div class="tbl-title">Table II. Comprehensive Regression, Uncertainty &amp; Classification Evaluation @ 24-Hour Horizon (Oct–Dec 2026 Test Set)</div>
+  <table>
+    <thead>
+      <tr>
+        <th>Model</th><th>MAE</th><th>RMSE</th><th>R<sup>2</sup></th><th>MAPE</th><th>Skill</th>
+        <th>Alert Acc</th><th>Precision</th><th>Recall</th><th>F1-Score</th><th>ROC-AUC</th>
+        <th>Verdict F1<sub>M</sub></th><th>Cov80</th><th>Pinball</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td>Persistence</td><td>45.65</td><td>67.28</td><td>0.435</td><td>46.8%</td><td>+0.000</td><td>0.799</td><td>0.790</td><td>0.763</td><td>0.777</td><td>0.865</td><td>0.620</td><td>&mdash;</td><td>&mdash;</td></tr>
+      <tr><td>Same hour yesterday</td><td>45.65</td><td>67.28</td><td>0.435</td><td>46.8%</td><td>+0.000</td><td>0.799</td><td>0.790</td><td>0.763</td><td>0.777</td><td>0.865</td><td>0.620</td><td>&mdash;</td><td>&mdash;</td></tr>
+      <tr><td>CAMS global forecast</td><td>57.05</td><td>84.81</td><td>0.100</td><td>44.4%</td><td>&minus;0.250</td><td>0.686</td><td>0.759</td><td>0.451</td><td>0.566</td><td>0.798</td><td>0.512</td><td>&mdash;</td><td>&mdash;</td></tr>
+      <tr><td>Ridge Regression</td><td>45.97</td><td>63.99</td><td>0.488</td><td>50.5%</td><td>&minus;0.007</td><td>0.778</td><td>0.710</td><td>0.862</td><td>0.779</td><td>0.870</td><td>0.564</td><td>&mdash;</td><td>&mdash;</td></tr>
+      <tr><td>LightGBM (raw, v1)</td><td>45.58</td><td>62.84</td><td>0.506</td><td>48.1%</td><td>+0.001</td><td>0.785</td><td>0.727</td><td>0.840</td><td>0.780</td><td>0.873</td><td>0.577</td><td>61.5%</td><td>14.78</td></tr>
+      <tr class="active-row last-row"><td>LightGBM (log1p, active)</td><td>45.13</td><td>63.66</td><td>0.493</td><td>44.2%</td><td>+0.011</td><td>0.791</td><td>0.749</td><td>0.810</td><td>0.778</td><td>0.876</td><td>0.594</td><td>69.6%</td><td>14.33</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="tbl-wrap full-width">
+  <div class="tbl-title">Table III. Active Model (LightGBM log1p, 2026-12-20) Performance Across All Forecast Horizons</div>
+  <table>
+    <thead>
+      <tr>
+        <th>Horizon</th><th>N</th><th>MAE</th><th>RMSE</th><th>R<sup>2</sup></th><th>Bias</th><th>Skill</th>
+        <th>Exact Band</th><th>&plusmn;1 Band</th><th>Precision</th><th>Recall</th><th>F1</th><th>ROC-AUC</th><th>Verdict Acc</th><th>Macro-F1</th><th>Cov80</th><th>Pinball</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td>6h</td><td>9,938</td><td>41.88</td><td>60.53</td><td>0.541</td><td>+4.02</td><td>+0.253</td><td>0.471</td><td>0.869</td><td>0.761</td><td>0.848</td><td>0.802</td><td>0.897</td><td>0.662</td><td>0.623</td><td>72.9%</td><td>13.40</td></tr>
+      <tr><td>12h</td><td>9,908</td><td>43.40</td><td>61.88</td><td>0.520</td><td>+4.63</td><td>+0.375</td><td>0.454</td><td>0.860</td><td>0.748</td><td>0.829</td><td>0.786</td><td>0.886</td><td>0.645</td><td>0.606</td><td>71.9%</td><td>13.83</td></tr>
+      <tr><td>24h</td><td>9,853</td><td>45.13</td><td>63.66</td><td>0.493</td><td>+5.47</td><td>+0.011</td><td>0.437</td><td>0.847</td><td>0.749</td><td>0.810</td><td>0.778</td><td>0.876</td><td>0.634</td><td>0.594</td><td>69.6%</td><td>14.33</td></tr>
+      <tr class="last-row"><td>48h</td><td>9,785</td><td>48.03</td><td>67.56</td><td>0.431</td><td>+7.67</td><td>+0.147</td><td>0.408</td><td>0.822</td><td>0.718</td><td>0.756</td><td>0.737</td><td>0.848</td><td>0.598</td><td>0.561</td><td>67.9%</td><td>15.29</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<p>Table II and Table III demonstrate consistent gains across every horizon. Against Persistence, the active model reduces MAE by 25.3% at 6h, <strong>37.5% at 12h</strong> (where sharp diurnal swings break persistence), 1.1% at 24h, and 14.7% at 48h. Against CAMS, it cuts 24h MAE by <strong>20.9%</strong>, elevates R<sup>2</sup> from 0.100 to 0.493, improves high-smog alert recall (&gt;120 &micro;g/m<sup>3</sup>) from 0.451 to 0.810 (F1 0.566 &rarr; 0.778), and achieves the highest ROC-AUC (0.876) and lowest MAPE (44.2%) of all tested models.</p>
+
+<figure>
+  <img src="plots/model_comparison_mae.png" alt="MAE by Horizon" />
+  <figcaption><strong>Fig. 2.</strong> Test MAE (&micro;g/m<sup>3</sup>) across 6h, 12h, 24h, and 48h horizons. LightGBM (<code>log1p</code>) achieves the lowest MAE at every horizon.</figcaption>
+</figure>
+
+<figure>
+  <img src="plots/classification_f1_roc.png" alt="Classification metrics at 24h" />
+  <figcaption><strong>Fig. 3.</strong> Binary high-smog alert (&gt;120 &micro;g/m<sup>3</sup>) Precision, Recall, F1-Score, and ROC-AUC at 24h horizon. CAMS misses over half of severe hours (recall 0.451).</figcaption>
+</figure>
+
+<figure class="full-width">
+  <img src="plots/forecast_vs_actual_sample.png" alt="7-day forecast vs actual time series" />
+  <figcaption><strong>Fig. 4.</strong> Seven-day held-out winter test slice (Nov 18–25, 2026) at DTU New Delhi (S4), 24h ahead. LightGBM tracks diurnal afternoon dips and overnight smog spikes inside its shaded 10th–90th percentile band, whereas global CAMS under-predicts peak winter episodes.</figcaption>
+</figure>
+
+<figure>
+  <img src="plots/fires_vs_pm25.png" alt="NASA FIRMS fire hotspots vs PM2.5" />
+  <figcaption><strong>Fig. 5.</strong> Daily regional NASA FIRMS fire hotspots (Punjab, Haryana, Delhi) versus 7-day rolling mean PM2.5 across Feb 2025–Dec 2026, illustrating October–November stubble-burning pulses preceding prolonged winter inversions.</figcaption>
+</figure>
+
+<figure>
+  <img src="plots/feature_importance_top15.png" alt="Top 15 Feature Importances" />
+  <figcaption><strong>Fig. 6.</strong> Top 15 features by total split gain for the active LightGBM <code>q50</code> model. Rolling PM2.5 history, forecast boundary-layer height, CAMS PM2.5, visibility, and 7-day fire counts dominate splits.</figcaption>
+</figure>
+
+<h3>A. Feature-Group Ablation Study</h3>
+<p>Removing one feature group at a time while holding splits and hyperparameters constant quantifies each signal's contribution (Fig. 7). Neighbour-station features (spatial + upwind wind-weighted averages) deliver the largest positive gain (+3.84 &micro;g/m<sup>3</sup> degradation when removed), followed by CAMS (+3.43), freshness/quality features (+3.13), and NASA FIRMS fires (+2.59, with 80% coverage dropping from 61.5% to 55.7%). Interestingly, removing absolute weather variables slightly improved 24h MAE (&minus;1.48 &micro;g/m<sup>3</sup>) on the raw baseline due to seasonal distribution shift between the warming February–March 2026 validation split and the cooling October–December 2026 test winter. This finding is retained honestly rather than pruned post-hoc on the locked test set.</p>
+
+<figure>
+  <img src="plots/ablation_delta_24h.png" alt="Ablation Delta MAE" />
+  <figcaption><strong>Fig. 7.</strong> Feature-group ablation impact (&Delta; MAE @ 24h vs. full raw baseline). Positive values indicate removing that group harmed test accuracy.</figcaption>
+</figure>
+
+<h3>B. Calibration, Verdict Safety &amp; Error Diagnostics</h3>
+<p>Fig. 8(a) highlights the substantial calibration gain from the <code>log1p</code> target transform: 80% interval coverage jumped from 61.5% to 69.6% at 24h (72.9% at 6h), balancing tail misses (13.3% below <em>q</em><sub>10</sub>, 17.1% above <em>q</em><sub>90</sub> vs. 24.6% / 13.9% raw). Fig. 8(b) shows the normalized 3-class verdict confusion matrix at 24h: critically for athlete safety, actual <em>Avoid</em> (&gt;120 &micro;g/m<sup>3</sup>) hours are misclassified as <em>Go</em> (&le;60) only <strong>1.9%</strong> of the time. Fig. 9 shows error peaking during overnight hours (00:00–06:00 IST) when inversions trap localized emissions, and lower error during the afternoon practice window (14:00–17:00 IST) and at the reference-grade AirNow monitor (S6).</p>
+
+<figure class="full-width">
+  <img src="plots/calibration_and_confusion.png" alt="Calibration and Confusion Matrix" />
+  <figcaption><strong>Fig. 8.</strong> (a) 80% quantile interval coverage across horizons comparing raw versus <code>log1p</code> LightGBM against the ideal 80% target line. (b) Normalized 24h practice-verdict confusion matrix: 81.0% of severe smog hours are correctly flagged as Avoid, with only 1.9% false-safe (Go) errors.</figcaption>
+</figure>
+
+<figure class="full-width">
+  <img src="plots/error_breakdown.png" alt="Error breakdown by station and hour" />
+  <figcaption><strong>Fig. 9.</strong> Held-out 24h test MAE sliced by (a) monitoring station S1–S6 and (b) target hour of day (IST). Forecasts are substantially more accurate during the daytime cricket practice window than during stagnant overnight inversions.</figcaption>
+</figure>
+
+<h2>VI. Decision Layer, Fusion &amp; Dual-Dashboard UX</h2>
+<p>To translate station-level quantile predictions into a ground-level decision, each nearby station <em>i</em> with reading age <em>a<sub>i</sub></em> (hours) and Haversine distance <em>d<sub>i</sub></em> (km) receives an exponential weight (&tau; = 3 h, &lambda; = 10 km):</p>
+<p class="eq">w<sub>i</sub>(t) = exp(&minus;a<sub>i</sub>(t)/&tau;) &middot; exp(&minus;d<sub>i</sub>/&lambda;), &nbsp; C<sub>g</sub> = min(1, &Sigma; w<sub>i</sub>) <span class="eqnum">(2)</span></p>
+<p class="noindent">Confidence labels map <em>C<sub>g</sub></em> &ge; 0.7 to High, [0.4, 0.7) to Medium, and &lt;0.4 to Low. Candidate practice slots between 05:00 and 19:00 IST (1, 2, or 3 hours) are scored by penalizing forecast uncertainty:</p>
+<p class="eq">S<sub>slot</sub> = mean(q<sub>50</sub>) + 0.5 &middot; (mean(q<sub>90</sub>) &minus; mean(q<sub>50</sub>)) <span class="eqnum">(3)</span></p>
+<p class="noindent">Verdicts apply strict non-medical design thresholds: <em>Go</em> if mean <em>q</em><sub>50</sub> &le; 60 and peak <em>q</em><sub>90</sub> &le; 90 &micro;g/m<sup>3</sup>; <em>Light session</em> if mean <em>q</em><sub>50</sub> &le; 120 (and not Go); <em>Avoid</em> if mean <em>q</em><sub>50</sub> &gt; 120.</p>
+<p>Usability testing ("10-second stranger check") revealed that placing ML terminology directly on the main screen confused non-technical users. The deployed React + Vite application on AWS Amplify therefore separates concerns into two responsive dashboards: (1) a jargon-free <strong>Simple View</strong> featuring a plain-language area/GPS picker across 14 real Delhi-NCR cricket grounds, visual air-score gauge, morning-vs-afternoon comparison, 48-hour color-coded bar chart, easy unit guide, and English/Hindi toggle; and (2) a <strong>Tech Details</strong> dashboard presenting quantile bands, station fusion weights, benchmark metrics, and feature ablations. Locations &gt;45 km outside Delhi-NCR automatically fall back to live city-level CAMS global forecasts via Open-Meteo, allowing live demonstration of Green (<em>Safe to Play</em>, e.g., Bengaluru), Amber (<em>Play Light</em>, Sonipat), and Red (<em>Skip Outdoor</em>, Central Delhi) verdicts with full source transparency.</p>
+
+<h2>VII. Limitations, Ethics &amp; Cost Controls</h2>
+<ul class="compact">
+  <li><strong>CPCB Band Approximation:</strong> Official CPCB PM2.5 AQI bands are defined for 24-hour rolling averages; applying them hourly is an operational approximation disclosed in the application footer.</li>
+  <li><strong>Quantile Averaging:</strong> Taking weighted averages of station quantiles is an approximation to the true mixture quantile distribution.</li>
+  <li><strong>Provisional Live Data:</strong> Uncensored real-time CPCB-sourced readings are treated as provisional after automated QA/QC filtering.</li>
+  <li><strong>Non-Medical Disclaimer:</strong> Verdicts serve as practice-planning heuristics, not medical advice.</li>
+  <li><strong>Remaining Calibration Gap:</strong> While <code>log1p</code> raised 24h coverage from 61.5% to 69.6%, an ~10-point gap below 80% remains due to spring-vs-winter variance shift; split-conformal recalibration using same-season validation residuals is planned next.</li>
+</ul>
+
+<h2>VIII. Conclusion &amp; Future Work</h2>
+<p><em>Clear Air Window</em> demonstrates that combining open public environmental datasets, strict zero-leakage feature engineering, uncertainty-aware LightGBM quantile modeling, and serverless AWS infrastructure turns raw pollution numbers into a trustworthy, human-centered daily decision. Future work includes seasonal split-conformal interval recalibration, automated EventBridge-triggered weekly SageMaker retraining with drift-chart UI integration, SNS evening practice alerts, and deep sequence comparisons using PyTorch GRU/LSTM and AutoGluon-TimeSeries (Chronos).</p>
+
+<h2>References</h2>
+<ul class="refs">
+  <li>[1] Open-Meteo, "Air Quality API (CAMS global atmospheric composition forecasts)," 2026. [Online]. Available: https://air-quality-api.open-meteo.com</li>
+  <li>[2] Council on Energy, Environment and Water (CEEW), "Democratising air quality data," Technical Review, 2021.</li>
+  <li>[3] DataMeet Community, "Guidance on cleaning raw CPCB CAAQMS air quality records," Open Data Forum.</li>
+  <li>[4] OpenAQ, "Open Data on AWS S3 Archive &amp; REST API v3 Documentation," 2026. [Online]. Available: https://api.openaq.org/v3</li>
+  <li>[5] Open-Meteo, "Historical Weather &amp; Historical Forecast APIs," CC BY 4.0, 2026. [Online]. Available: https://open-meteo.com</li>
+  <li>[6] NASA Earthdata, "FIRMS Area CSV API (VIIRS SNPP/NOAA20/NOAA21)," 2026. [Online]. Available: https://firms.modaps.eosdis.nasa.gov</li>
+  <li>[7] G. Ke et al., "LightGBM: A highly efficient gradient boosting decision tree," in <em>Proc. NeurIPS</em>, 2017, pp. 3146–3154.</li>
+  <li>[8] R. Koenker and G. Bassett Jr., "Regression quantiles," <em>Econometrica</em>, vol. 46, no. 1, pp. 33–50, 1978.</li>
+  <li>[9] Central Pollution Control Board (CPCB), "National Air Quality Index — PM2.5 Sub-Index Breakpoints," Govt. of India.</li>
+  <li>[10] Amazon Web Services, "AWS Well-Architected Serverless &amp; SageMaker AI Documentation," 2026. [Online]. Available: https://docs.aws.amazon.com</li>
+</ul>
+
+</div>
+</body>
+</html>
