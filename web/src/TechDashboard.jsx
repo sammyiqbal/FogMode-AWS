@@ -254,7 +254,7 @@ export default function TechDashboard({ data, selectedGround, nearbyGrounds, nea
         </section>
       )}
 
-      <div className="dash-grid cols-2">
+      <div className="dash-grid cols-wide-left">
         <section className="card">
           <h2 className="section-title">Full Evaluation Metrics @ 24h (Oct–Dec 2026 Test)</h2>
           <p className="section-sub">High-smog alert threshold: <strong>PM2.5 &gt; 120 µg/m³</strong>.</p>
