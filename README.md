@@ -98,6 +98,26 @@ Full metrics JSON/Markdown: [reports/full_metrics.md](reports/full_metrics.md) �
 | **24h** | 9,853 | **37.45** | **54.78** | **0.625** | +6.96 | **+0.180** | 0.512 | **0.904** | 0.817 | 0.787 | **0.802** | **0.908** | 0.690 | 0.673 | **75.1%** | **11.99** |
 | **48h** | 9,785 | **42.06** | 60.55 | **0.543** | +8.99 | +0.253 | 0.466 | **0.868** | 0.798 | 0.748 | **0.772** | **0.881** | 0.649 | 0.629 | **71.0%** | **13.55** |
 
+*Bias sign convention: `mean(actual − predicted)` — positive values (`+6.52` to `+8.99 µg/m³`) indicate slight under-prediction of extreme winter peaks.*
+
+### C. Model Progression (`v1.0.0` → `v1.2.0` → `v1.3.0`) & Generalization Gap Fix (@ 24h)
+
+| Version | MAE | RMSE | R² | MAPE % | Alert F1 | ROC-AUC | Cov80 | Avg Width (µg/m³) | Pinball |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **v1.0.0** (raw quantile, 71 feat) | 45.58 | 62.84 | 0.506 | 48.1% | 0.780 | 0.873 | 61.5% | 103.7 | 14.78 |
+| **v1.2.0** (`log1p` quantile, 71 feat) | 45.13 | 63.66 | 0.493 | 44.2% | 0.778 | 0.876 | 69.6% | 112.2 | 14.33 |
+| **v1.3.0** (3-family ensemble, 94 feat) | **37.45** | **54.78** | **0.625** | **35.3%** | **0.802** | **0.908** | **75.1%** | **110.7** | **11.99** |
+| **Net change (`v1.2.0` → `v1.3.0`)** | **−7.68 (−17.0%)** | **−8.88** | **+0.132** | **−8.9 pts** | **+0.024** | **+0.032** | **+5.5 pts** | **−1.5** | **−2.34 (−16.3%)** |
+
+### D. Detailed Alert Confusion Counts & 3-Class Verdict Metrics (`v1.3.0`)
+
+| Horizon | TP | FP | FN | TN | Verdict Acc | Verdict Macro-Prec | Verdict Macro-Rec | Verdict Macro-F1 | Verdict Weighted-F1 | Avg 80% Width |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **6h** | 3,634 | 725 | 827 | 4,752 | 0.713 | 0.698 | 0.692 | 0.695 | 0.714 | 108.6 µg/m³ |
+| **12h** | 3,582 | 777 | 879 | 4,670 | 0.702 | 0.686 | 0.682 | 0.684 | 0.703 | 109.5 µg/m³ |
+| **24h** | 3,510 | 787 | 950 | 4,606 | 0.690 | 0.676 | 0.671 | 0.673 | 0.692 | 110.7 µg/m³ |
+| **48h** | 3,331 | 844 | 1,125 | 4,485 | 0.649 | 0.635 | 0.625 | 0.629 | 0.653 | 113.4 µg/m³ |
+
 **Key Takeaways (Why `v1.3.0` Improved Every Metric):**
 - **Root-cause fix (not underfitting, but regime-shift overfitting):** `v1.2.0` achieved Train Winter `R²=0.792 / MAE=33.48` vs. Test Winter `MAE=45.32` (**+11.84 gap**). Adding shift-invariant same-hour anchors (`pm25_same_hr_d1/3d_mean`), local-vs-CAMS bias-corrected scaling, atmospheric ventilation index, dropping brittle absolute temperature/pressure levels, recovering `Apr–Sep 2026` pre-test data, and blending 3 LightGBM families collapsed the winter-to-winter gap from **+11.84** to **−0.21 µg/m³** (`v1.3` 2-way).
 - Beats Persistence at **all 4 horizons** (**−47.4% at 12h**, **−36.8% at 6h**, **−18.0% at 24h**, **−25.3% at 48h**).
@@ -169,5 +189,5 @@ cd web && npm ci && npm run dev
 - **Hourly band approximation:** Official CPCB AQI bands are defined for 24-hour averages; applying them hourly is an approximation.
 - **Quantile averaging approximation:** Averaging station quantiles during spatial fusion approximates the true mixture quantile.
 - **Provisional live readings:** Live CPCB-sourced feeds via OpenAQ are uncensored and treated as provisional after QA/QC filtering.
-- **Calibration note:** `log1p` improved 24h test coverage from `61.5%` → `69.6%` (`72.9%` at 6h); the remaining gap to 80% stems from spring validation (`y_p90=155`) vs winter test (`y_p90=253`) regime shift.
+- **Calibration note:** 80% interval coverage improved steadily from `61.5%` (`v1.0.0`) → `69.6%` (`v1.2.0`) → **`75.1%`** (`v1.3.0`, **`77.0%`** at 6h) with a slightly *narrower* average band (`110.7` vs `112.2 µg/m³`). The remaining ~5-point gap to 80% can be closed with per-horizon seasonal conformal recalibration using future winter live residuals.
 - **Data credits:** **OpenAQ** and its providers · **Open-Meteo** (Historical Weather, Historical Forecast, Forecast — CC BY 4.0) · **CAMS / Open-Meteo Air Quality** · **NASA FIRMS** (VIIRS satellite fire hotspots).
